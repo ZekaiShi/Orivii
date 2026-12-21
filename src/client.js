@@ -1,4 +1,4 @@
-import {DEFAULTS,readPreferences,visibleMessages,unwrap} from './core.js'
+import {DEFAULTS,readPreferences,visibleMessages,unwrap,mediaStatusLabel,LIVE_VIDEO_QA} from './core.js'
 import {createDotRemote} from './protocol.js'
 import {createDotView,attachDotSidebar} from './ui-state.js'
 import {createDotMotion,createSendTransition} from './motion.js'
@@ -15,7 +15,7 @@ import {createLiveSettings} from './live-client.js'
 import {createIdentitySettings} from './identity-client.js'
 
 const PANEL_ID='dsh-companion-dot'
-const DRAWER_TITLES={settings:'设置',appearance:'外观',identities:'我的 Orivii',liveSettings:'陪伴与连接',companion:'一起看',developer:'开发者模式',persona:'交流方式',care:'消息与安静时段',privacy:'数据与权限',tasks:'工作记录',profile:'关于你',memory:'聊过的内容',search:'查聊天记录',source:'原始聊天'}
+const DRAWER_TITLES={chats:'切换聊天',settings:'设置',appearance:'外观',identities:'我的 Orivii',liveSettings:'陪伴与连接',companion:'一起看',developer:'开发者模式',persona:'交流方式',care:'消息与安静时段',privacy:'数据与权限',tasks:'工作记录',profile:'关于你',memory:'聊过的内容',search:'查聊天记录',source:'原始聊天'}
 async function apply(ctx) {
   const unmount=await ctx.remote.$mount(createDotRemote(require('zod').z))
   // Mounted namespaces are separate Cordis services; UI callbacks must close
@@ -72,32 +72,34 @@ function registerUi(ctx) {
   const ArtifactPreview=createArtifactPreview(React,{rpc,markdown:text=>h('div',{className:'dot-rich-text'},h(require('@deepseek-ai/dsh-client-ui-primitives').MarkdownText,{text,labels:markdownLabels}))})
   const IdentitySettings=createIdentitySettings(React,{rpc})
   const avatar=(size=36)=>h('span',{className:'dot-avatar',style:{width:size,height:size}},h(Ring,{size:Math.round(size*.65)}))
-  function openDotRow(){
+  function openDotRow(collapsed){
     if(ctx.layout.panelInfo.getSnapshot().activePanelId!==PANEL_ID){view.set({expanded:false});ctx.layout.selectPanel(PANEL_ID)}
+    else if(collapsed&&ctx.layout.toggleSidebar){view.set({expanded:true});ctx.layout.toggleSidebar()}
     else view.set({expanded:!view.get().expanded})
   }
   function DotSidebarIcon({size=20,active=false}) {
     const state=useView(),icon=useRef(null),adapter=useRef(null),[mount,setMount]=useState(null)
     const panelActive=useSyncExternalStore(subscribePanel,panelVisible,panelVisible)
     useEffect(()=>{
-      const attached=attachDotSidebar(icon.current,openDotRow);adapter.current=attached;setMount(attached?.mount||null)
+      const attached=attachDotSidebar(icon.current,()=>openDotRow(size===18));adapter.current=attached;setMount(attached?.mount||null)
       return()=>{attached?.dispose();adapter.current=null}
-    },[])
+    },[size])
     useEffect(()=>{adapter.current?.setExpanded(active&&state.expanded&&size!==18)},[active,state.expanded,size])
     return h(React.Fragment,null,h('span',{ref:icon,'data-dot-sidebar-icon':true,style:appearanceStyle(state)},h(DotEye,{compact:true,size,active:state.ready&&panelActive,enabled:state.eyeAnimation!==false})),h('style',null,STYLE),
       mount?require('react-dom').createPortal(h(Motion,{show:active&&state.expanded&&size!==18,immediate:!active||size===18||!state.ready},h('div',{className:'dot-sidebar-presence'},h('div',{className:'dot-sidebar-clip'},h(DotSidebarChats)))),mount):null)
   }
-  function DotSidebarChats(){
+  function DotSidebarChats({onChoose}){
     const state=useView(),[query,setQuery]=useState(''),[archived,setArchived]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState('')
+    function choose(id){view.set({active:id});if(onChoose)onChoose();else ctx.layout.selectPanel(PANEL_ID)}
     async function act(fn){if(pending)return;setPending(true);setError('');try{await fn()}catch(e){setError(e.message)}finally{setPending(false)}}
     async function reload(id=view.get().active){const capability=unlockToken,next=await rpc('snapshot',{chatId:id});if(capability&&capability===unlockToken)view.set({chats:next.chats,active:id})}
     const chats=state.chats.filter(c=>Boolean(c.archived)===archived&&c.title.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.updatedAt-a.updatedAt)
     return h('section',{className:'dot-sidebar-tree','aria-label':'Orivii 聊天列表',onClick:e=>e.stopPropagation()},
       state.ready?h(React.Fragment,null,
-        h('div',{className:'dot-sidebar-tools'},button('新建 Orivii 聊天',()=>act(async()=>{const chat=await rpc('createChat',{title:'新的聊天'});await reload(chat.id);ctx.layout.selectPanel(PANEL_ID)}),'dot-sidebar-action',h(React.Fragment,null,h(Icon,{name:'edit',size:14}),' 新聊天'),pending),button(archived?'返回聊天':'已归档',()=>setArchived(!archived),'dot-sidebar-action')),
+        h('div',{className:'dot-sidebar-tools'},button('新建 Orivii 聊天',()=>act(async()=>{const chat=await rpc('createChat',{title:'新的聊天'});await reload(chat.id);choose(chat.id)}),'dot-sidebar-action',h(React.Fragment,null,h(Icon,{name:'edit',size:14}),' 新聊天'),pending),button(archived?'返回聊天':'已归档',()=>setArchived(!archived),'dot-sidebar-action')),
         state.chats.length>6?h('input',{'aria-label':'搜索 Orivii 聊天',value:query,placeholder:'搜索聊天',onChange:e=>setQuery(e.target.value),onKeyDown:e=>e.stopPropagation()}):null,
         ...chats.map(c=>h('div',{key:c.id,className:'dot-sidebar-chat'+(c.id===state.active?' is-active':'')},
-          h('button',{type:'button',className:'dot-sidebar-chat-title','aria-current':c.id===state.active?'page':undefined,onClick:()=>{view.set({active:c.id});ctx.layout.selectPanel(PANEL_ID)}},c.title),
+          h('button',{type:'button',className:'dot-sidebar-chat-title','aria-current':c.id===state.active?'page':undefined,onClick:()=>choose(c.id)},c.title),
           button(c.archived?'恢复此聊天':'归档此聊天',()=>act(async()=>{await rpc('editChat',{chatId:c.id,archived:!c.archived});await reload()}),'dot-sidebar-chat-action',c.archived?'↩':'−',pending))),
         !chats.length?h('p',null,archived?'还没有归档的聊天。':'从一句话开始。'):null):h('p',null,'打开记忆库后，聊天会出现在这里。'),
       error?h('p',{role:'alert'},error):null)
@@ -144,6 +146,7 @@ function registerUi(ctx) {
     const enteredAt=useRef(Date.now()),stickToBottom=useRef(true)
     const eyeController=useRef(null)
     const [mediaState,setMediaState]=useState(null),[mediaUrl,setMediaUrl]=useState(''),[mediaMode,setMediaMode]=useState('video')
+    const [mediaListen,setMediaListen]=useState(true)
     useEffect(()=>{const close=()=>{rpc('mediaStop').catch(()=>{})};globalThis.addEventListener?.('pagehide',close);return()=>{globalThis.removeEventListener?.('pagehide',close);close()}},[])
     useEffect(()=>{if(!ready)return;let stopped=false,busy=false;const poll=async()=>{if(busy||stopped)return;busy=true;try{const v=await rpc('mediaStatus');if(!stopped)setMediaState(v)}catch{}finally{busy=false}};poll();const timer=setInterval(poll,2000);return()=>{stopped=true;clearInterval(timer)}},[ready,identityId])
     const activeRef=useRef(active),alive=useRef(true),epoch=useRef(0),scroll=useRef(null),draftRef=useRef(''),chatCreation=useRef(null),preserveDraftFor=useRef(null),browseAbort=useRef(null)
@@ -308,7 +311,7 @@ function registerUi(ctx) {
     })}
     async function newChat(){await action(async()=>{const chat=await rpc('createChat',{title:'新的聊天'});select(chat.id);await refresh(chat.id)})}
     async function ensureChat(){if(activeRef.current)return activeRef.current;const chat=await rpc('createChat',{title:'新的聊天'});select(chat.id);await refresh(chat.id);return chat.id}
-    async function startMedia(){await action(async()=>{const result=await rpc('mediaStart',{chatId:await ensureChat(),url:mediaUrl,mode:mediaMode});setMediaState(result);setDrawer(null)})}
+    async function startMedia(){await action(async()=>{const result=await rpc('mediaStart',{chatId:await ensureChat(),url:mediaUrl,mode:mediaMode,listen:LIVE_VIDEO_QA&&mediaMode==='video'&&mediaListen});setMediaState(result);setDrawer(null)})}
     function send(){
       const attachments=filesRef.current.filter(f=>f.status==='ready').map(({id,name,mediaType,size,kind})=>({id,name,mediaType,size,kind}))
       const text=draftRef.current.trim()||(attachments.length?'分享了'+attachments.length+'个附件':'');if(!text||!ready||switching.current||filesRef.current.some(f=>f.status==='uploading'))return
@@ -441,8 +444,8 @@ function registerUi(ctx) {
         h('header',{className:'dot-chat-header'},
           h('div',{className:'dot-contact'},h(DotEye,{name:prefs.name,phase:working?(snapshot?.partial?.phase||'responding'):lastJob?.status==='failed'?'error':null,backgroundPhase:snapshot?.backgroundPhase,input:Boolean(draft),enabled:prefs.eyeAnimation!==false,active:panelActive,chatId:active,messages,historyReady:ready&&snapshot?.chatId===active,livePresentation:working?snapshot?.partial?.presentation:null,presentationEvents:snapshot?.presentationEvents,controllerRef:eyeController}),h('strong',null,prefs.name),h('span',null,working?snapshot?.partial?.stage||(sending?'正在发送…':'正在思考…'):selected?.title||'在这里，慢慢聊')),
           h('div',{className:'dot-header-actions'},button('新建聊天',newChat,'dot-icon-button',h(Icon,{name:'edit'}),busy),running?button('停止',()=>action(()=>rpc('cancel'))):null,React.cloneElement(button('更多',()=>setMenu(!menu),'dot-icon-button',h(Icon,{name:'more'})),{'aria-expanded':menu,'aria-controls':'dot-actions-menu'}),
-            h(Motion,{show:menu},h('div',{className:'dot-menu',id:'dot-actions-menu'},button('设置',openSettings,'dot-menu-item'),snapshot?.extensionAvailable?button('工作记录',()=>{setDrawer('tasks',true);setMenu(false)},'dot-menu-item'):null,button('查聊天记录',()=>{setDrawer('search',true);setMenu(false)},'dot-menu-item'),button('锁定',()=>action(async()=>{await rpc('lock');clearPrivate()}),'dot-menu-item'))))),
-        h('div',{className:'dot-live-controls'},button('一起看',()=>setDrawer('companion',true),'dot-text-button'),mediaState?h('span',{role:'status'},mediaState.state==='active'?`正在${mediaState.mode==='video'?'陪看':'共读'} · ${mediaState.title||'已选页面'}`:mediaState.lastError||'正在等待页面'):null,mediaState?button('结束陪伴',()=>action(async()=>{await rpc('mediaStop');setMediaState(null)})):null),
+            h(Motion,{show:menu},h('div',{className:'dot-menu',id:'dot-actions-menu'},button('设置',openSettings,'dot-menu-item'),button('切换聊天',()=>{view.set({expanded:false});setDrawer('chats',true);setMenu(false)},'dot-menu-item'),snapshot?.extensionAvailable?button('工作记录',()=>{setDrawer('tasks',true);setMenu(false)},'dot-menu-item'):null,button('查聊天记录',()=>{setDrawer('search',true);setMenu(false)},'dot-menu-item'),button('锁定',()=>action(async()=>{await rpc('lock');clearPrivate()}),'dot-menu-item'))))),
+        h('div',{className:'dot-live-controls'},button('一起看',()=>setDrawer('companion',true),'dot-text-button'),mediaState?h('span',{role:'timer',title:mediaState.audioStatus?.reason||mediaStatusLabel(mediaState)},mediaStatusLabel(mediaState)):null,mediaState?button('结束陪伴',()=>action(async()=>{await rpc('mediaStop');setMediaState(null)})):null),
         h('div',{className:'dot-transcript',ref:scroll,role:'log','aria-label':'聊天记录','aria-live':'polite',onScroll:event=>{const el=event.currentTarget;stickToBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80}},messages.length?h('div',{className:'dot-message-column',key:active},
           (snapshot?.totalMessages||0)>messages.length?button('加载更早的消息',()=>action(async()=>{const result=await rpc('snapshot',{chatId:active,beforeId:messages[0].id});setOlder(old=>[...result.messages,...old])})):null,
           ...historyRows,working&&snapshot?.partial?.text&&!messages.some(m=>m.id===snapshot.partial.id)?messageRow({id:snapshot.partial.id||'partial',role:'assistant',text:snapshot.partial.text,time:snapshot.partial.time||Date.now(),live:true}):null,
@@ -473,6 +476,7 @@ function registerUi(ctx) {
             snapshot?.extensionAvailable?h(React.Fragment,null,snapshot?.personaAvailable!==false?button('交流方式',()=>setDrawer('persona')):null,button('消息与安静时段',()=>setDrawer('care')),button('数据与权限',()=>setDrawer('privacy'))):button('数据与权限',()=>showMemories('permanent')),button('开发者模式',()=>setDrawer('developer')))),
           selected?h('details',{className:'dot-advanced'},h('summary',null,'当前聊天'),h('label',null,h('span',null,'聊天标题'),h('input',{value:rename,onChange:e=>setRename(e.target.value)})),button('重命名',()=>action(async()=>{await rpc('editChat',{chatId:active,title:rename});await refresh()})),button(selected.archived?'恢复聊天':'归档聊天',()=>action(async()=>{await rpc('editChat',{chatId:active,archived:!selected.archived});await refresh();setDrawer(null)})),h('p',null,'归档只整理列表，不会删除共享记忆。')):null,
           h('details',{className:'dot-advanced'},h('summary',null,'存储与迁移'),h('p',null,'工作空间：'+snapshot?.workspace),h('p',null,'在“我的 Orivii”中创建或切换角色，无需重启。锁定后也可打开其他已有目录。'),button('导入旧版 Dot 聊天',importLegacy),h('p',null,'仅导入旧版聊天气泡，原有 DSH 记录保留。'))):null,
+        drawer==='chats'?h(DotSidebarChats,{onChoose:()=>setDrawer(null)}):null,
         drawer==='identities'?h(IdentitySettings,{onSwitch:switchIdentity,onError:fail}):null,
         drawer==='appearance'?h('div',{className:'dot-settings dot-appearance'},h('p',null,'选择你喜欢的配色，每个 Orivii 分别保存。气泡文字会自动选择清晰的黑色或白色。'),
           ...[['bubbleColor','我的气泡','#e2d7ff'],['replyColor','Orivii 的气泡','#d5eced'],['characterColor','Orivii 颜色','#d8a8ef']].map(([key,label,fallback])=>h('label',{key},h('span',null,label),h('div',{className:'dot-color-row'},h('input',{type:'color','aria-label':label,value:settings[key]||fallback,onChange:e=>setSettings(s=>({...s,[key]:e.target.value}))}),h('span',null,settings[key]||'跟随主题'),button('重置'+label,()=>setSettings(s=>({...s,[key]:''})))))),
@@ -480,7 +484,7 @@ function registerUi(ctx) {
           button('恢复主题默认',()=>setSettings(s=>({...s,...Object.fromEntries(APPEARANCE_KEYS.map(k=>[k,'']))}))),
           button('保存外观',()=>action(async()=>{await rpc('settings',{settings:Object.fromEntries(APPEARANCE_KEYS.map(k=>[k,settings[k]||'']))});await refresh();backDrawer()}),'dot-save')):null,
         drawer==='liveSettings'?h(React.Fragment,null,h(LiveSettings,{onError:fail}),h(BiliConnection)):null,
-        drawer==='companion'?h('div',{className:'dot-settings'},h('p',null,'打开专用可见窗口，一起看当前视频或阅读文字。只观察你选择的站点，离开该站点会暂停。'),h('label',null,'网页地址',h('input',{value:mediaUrl,onChange:e=>setMediaUrl(e.target.value),placeholder:'https://www.bilibili.com/video/…'})),h('label',null,'一起做什么',h('select',{value:mediaMode,onChange:e=>setMediaMode(e.target.value)},h('option',{value:'video'},'看视频'),h('option',{value:'reading'},'读文章'))),button('打开陪伴窗口',startMedia,'dot-save',null,busy||!mediaUrl.trim()),button('陪伴与连接设置',()=>setDrawer('liveSettings')),h(BiliConnection)):null,
+        drawer==='companion'?h('div',{className:'dot-settings'},h('p',null,mediaMode==='video'&&!LIVE_VIDEO_QA?'视频窗口只同步播放进度。要聊视频内容，请在聊天里发链接或 BV 号，也可以指定时间段。':'打开专用可见窗口，一起看当前视频或阅读文字。只观察你选择的站点，离开该站点会暂停。'),h('label',null,'网页地址',h('input',{value:mediaUrl,onChange:e=>setMediaUrl(e.target.value),placeholder:'https://www.bilibili.com/video/…'})),h('label',null,'一起做什么',h('select',{value:mediaMode,onChange:e=>setMediaMode(e.target.value)},h('option',{value:'video'},'看视频'),h('option',{value:'reading'},'读文章'))),LIVE_VIDEO_QA&&mediaMode==='video'?h('label',{className:'dot-check'},h('input',{type:'checkbox',checked:mediaListen,onChange:e=>setMediaListen(e.target.checked)}),'听当前视频的声音（本机转写）'):null,button('打开陪伴窗口',startMedia,'dot-save',null,busy||!mediaUrl.trim()),button('陪伴与连接设置',()=>setDrawer('liveSettings')),h(BiliConnection)):null,
         ['persona','care','privacy','tasks'].includes(drawer)?h(CompanionSettings,{key:drawer,section:drawer,onError:fail,onSource:showSource,onMemories:()=>showMemories('permanent')}):null,
         drawer==='developer'?h(DeveloperPanel,{chatId:active,active:panelActive,onError:fail,onSource:showSource}):null,
         drawer==='profile'?h('div',{className:'dot-settings'},

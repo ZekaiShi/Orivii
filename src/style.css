@@ -221,3 +221,6 @@
 .dot-artifact-download:active{transform:scale(.94)}
 @media(hover:none){.dot-page .dot-artifact-download{opacity:.7}}
 @media(max-width:700px){.dot-message-stack>.dot-artifact-bubble{padding:12px 13px}}
+.dot-sidebar-mount:empty{display:none}
+.dot-details .dot-sidebar-tree{padding:12px 16px;max-height:none;overflow:visible}
+@media(hover:none){.dot-sidebar-chat-action{opacity:1;min-width:36px;min-height:36px}}

@@ -6,29 +6,29 @@
 
 <p align="center"><a href="README.md">中文</a> · <a href="docs/README.md">User guide (Chinese)</a> · <a href="https://www.npmjs.com/package/dsh-orivii">npm</a> · <a href="https://github.com/ZekaiShi/Orivii/releases">Releases</a> · <a href="UPDATES.md">What's next</a></p>
 
-## 1.2.0 · A quick reply, then the facts
+## 1.3.0 · Ask about a page or a moment in a video
 
-Ask Orivii to look up the latest Node.js LTS version. When the public topic is clear, it acknowledges your request, checks sources through DSH in the background, and sends a separate answer. You can keep chatting while it looks.
+Drop a PDF into chat and ask, “When is the application due? Show me the page that gives the deadline.” Or send a Bilibili link and ask what the presenter pointed to between 00:13 and 00:24 in part 2.
 
-- Readable pages and search snippets are treated as different kinds of evidence. Orivii says what remains unconfirmed when sources are missing. This flow requires a working DSH web service.
-- Web conversations use the browser's time zone. Messages retain their send times, and expressions play in order across the initial reply and the follow-up.
-- With the relevant settings enabled, Orivii can revisit unresolved public questions during idle time and return to the original chat if it finds a useful new lead.
+- **Read PDFs by page.** Orivii extracts embedded text and runs local OCR for Simplified Chinese and English on pages without a text layer. Your configured model receives the excerpts it needs to answer.
+- **Inspect a video segment.** A link or BV ID, part number and time range identify the clip. Frames and dialogue depend on the available DSH tools, model capabilities and access permissions. The shared video window only tracks progress. Send links in chat for analysis.
+- **Switch chats from the menu.** Use **More → Switch chats** even with the sidebar collapsed. This release updates plugin startup and image input for DSH 0.3.0-rc.2.
 
-[1.2.0 notes and upgrade guide](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.2.0.md) · [Update index](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/README.md)
+[1.3.0 notes and upgrade guide](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.3.0.md) · [Update index](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/README.md)
 
 ## Get started
 
-Get the matching [1.2.0 package](https://github.com/ZekaiShi/Orivii/releases/tag/v1.2.0) from GitHub Releases.
+Get the matching [1.3.0 package](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.0) from GitHub Releases.
 
 With a working DSH installation and a configured model, install the prebuilt plugin:
 
 ```sh
-dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.2.0/dsh-orivii-1.2.0.tgz
+dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
 ```
 
-On Windows PowerShell, use `dsh.cmd` in place of `dsh`. Desktop users can add the same [package URL](https://github.com/ZekaiShi/Orivii/releases/download/v1.2.0/dsh-orivii-1.2.0.tgz) through the app's plugin manager. Follow the host's reload instructions, open **Orivii** in the sidebar, choose a workspace, and set a name and password.
+On Windows PowerShell, use `dsh.cmd` in place of `dsh`. Desktop users can add the same [package URL](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz) through the app's plugin manager. Follow the host's reload instructions, open **Orivii** in the sidebar, choose a workspace, and set a name and password.
 
-Requires Node.js **≥24.2.0** and a compatible **DSH 0.2.1** host. The npm package is **`dsh-orivii`**; the npm package named `dsh-companion` is a different project. [Full installation guide](docs/getting-started.md)
+Requires Node.js **≥24.2.0** and DSH `^0.2.1-rc.2 || ^0.3.0-rc.2`. The npm package is **`dsh-orivii`**. [Full installation guide](docs/getting-started.md)
 
 ## Meet Orivii
 
@@ -82,7 +82,8 @@ The detailed guides currently use Chinese and match the UI labels:
 | [Everyday use](docs/usage.md) | Style, history, web search, reminders, background work |
 | [Identities and unlocking](docs/identities.md) | Independent roles, switching, verification intervals |
 | [Visual replies](docs/visuals.md) | Native layouts, charts, sliders, complete HTML/SVG previews |
-| [Bilibili](docs/bilibili.md) | Plugin setup, login, screenshots, subtitles, reuse |
+| [PDFs and attachments](docs/interaction-preview.md) | Reading by page, OCR, sending and downloading files |
+| [Bilibili](docs/bilibili.md) | Plugin setup, login, clips, screenshots and subtitles |
 | [Reminders and background work](docs/reminders-and-work.md) | Schedule changes, quiet hours, delegation, result checks |
 | [Data and migration](docs/data-and-privacy.md) | Storage, backups, upgrades, restoring on another computer |
 | [Troubleshooting](docs/troubleshooting.md) | Installation errors, missing replies, reminders, UI |
@@ -92,7 +93,7 @@ The detailed guides currently use Chinese and match the UI labels:
 
 Chat and memory files stay in your chosen workspace, with optional password encryption. **Local storage does not mean offline processing**: your configured model receives the context needed to answer; web services receive necessary queries. Keep your password safe—lost encryption passwords cannot be recovered.
 
-Co-watching, co-reading, and public-topic exploration are optional previews, off by default and dependent on host services. Voice calls, Office/PDF parsing, and new messaging channels remain planned work. See the [roadmap](UPDATES.md) and [release notes](CHANGELOG.md).
+Video progress tracking, shared reading and public-topic exploration are optional previews that depend on host services. All three are off by default. Office integration and additional messaging channels remain planned work. See the [roadmap](UPDATES.md) and [release notes](CHANGELOG.md).
 
 Issues and focused PRs are welcome. Use fictional data for reproductions and never attach credentials or real memory archives. [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Media credits](media/README.md)
 

@@ -1,4 +1,4 @@
-import {Service} from '@deepseek-ai/cordis'
+import {Context,Service} from '@deepseek-ai/cordis'
 import {z} from 'zod'
 import {homedir} from 'node:os'
 import path from 'node:path'
@@ -158,10 +158,10 @@ export class DotHost {
         assertActive()
         if(r.settings){await this.vault.transaction(s=>updateLiveSettings(s,r.settings));if(r.settings.mediaEnabled===false)await this.media.stop();if(r.settings.exploration!==undefined){await this.exploration.stop();this.exploration=new Exploration({vault:this.vault,engine:this.engine,services:this.services});this.exploration.start()}}
         const settings=liveSettings(await this.vault.read());assertActive()
-        const vision=await this.media.visionStatus(settings);assertActive()
+        const vision=this.media.liveVideoQA?await this.media.visionStatus(settings):{mode:'progress'};assertActive()
         return {settings,browserAvailable:Boolean(this.services.browser),biliAvailable:biliConnection(this.services).available,bili:biliConnection(this.services),vision}
       }
-      case 'mediaStart':return this.media.start({url:r.url,mode:r.mode,chatId:validId(r.chatId)},r.token)
+      case 'mediaStart':return this.media.start({url:r.url,mode:r.mode,chatId:validId(r.chatId),listen:r.listen},r.token)
       case 'mediaStop':if(this.media.active&&this.media.active.owner!==r.token)throw new DotError('此陪伴窗口不属于当前窗口。');await this.media.stop();return {stopped:true}
       case 'mediaStatus':this.media.touch(r.token);return this.media.status()
       case 'developerMode':{
@@ -268,7 +268,10 @@ export class DotService extends Service {
   constructor(ctx) {
     super(ctx,'dotCompanion')
     this.typertRemote=Object.freeze({service:this,serviceKey:'dotCompanion',namespace:'dotCompanion'})
-    if(!Object.hasOwn(ctx.root.reflect.props,'invocation'))ctx.root.accessor('invocation',{get:()=>undefined})
+    // Cordis 4.2 exposes root by symbol. Reading the old property there throws
+    // before the gateway can mount; 4.0 still uses the named property.
+    const root=Context.root?ctx[Context.root]:ctx.root
+    if(!Object.hasOwn(root.reflect.props,'invocation'))root.accessor('invocation',{get:()=>undefined})
     const services={llm:ctx.llm,defaultModel:ctx.agentDefaultModel}
     this.host=new DotHost(services)
     ctx.inject(['web'],child=>{services.web=child.web;return()=>{delete services.web}})

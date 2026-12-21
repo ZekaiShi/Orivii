@@ -21,33 +21,33 @@
   <a href="https://github.com/ZekaiShi/Orivii/blob/main/README.en.md">English</a>
 </p>
 
-## 1.2.0 · 先接话，查到再回答
+## 1.3.0 · 读到第几页，看到第几秒
 
-问一句「帮我查一下 Node.js 最新 LTS 版本」。查询对象明确时，Orivii 会先回一句「好，我看看。」，在后台查询公开资料，再发一条答复说明查到的结果。等资料回来时，你可以接着聊。
+把一份申报通知拖进聊天，问「报名截止是哪天？帮我标出原文页码。」再发一个 B 站链接，问「第 2 P 的 00:13 到 00:24，讲解者指着哪一行字？」
 
-- **看到依据再下结论。** 答复区分网页原文和搜索摘要，缺少依据时说明还有什么无法确认。需要可用的 DSH 联网服务。
-- **时区和表情跟上对话。** Web 页面按浏览器时区理解当前时间；消息保留原始发送时间。阶段回应和最终答复的表情按到达顺序播放。
-- **闲下来时补查。** 开启相关设置后，Orivii 可以低频补查还没解决的公开问题，找到有用的新线索时回到原聊天。
+- **按页读 PDF。** 先提取正文，遇到没有文字层的扫描页时，在本机识别简体中文和英文。以前上传的 PDF 也能读。
+- **按时间看片段。** 按 BV 号、分 P 和时间段查画面与台词。可用内容取决于 DSH 上的读取工具、模型和访问权限。「一起看」的视频窗口只同步进度，想聊片段时把链接发到聊天里。
+- **侧栏收起来也能切换聊天。** 适配 DSH 0.3.0-rc.2 的启动和图片输入，在 **更多 → 切换聊天** 中管理话题。
 
-[本次更新与升级步骤](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.2.0.md) · [联网查询教程](https://github.com/ZekaiShi/Orivii/blob/main/docs/usage.md#需要时联网) · [所有版本](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/README.md)
+[本次更新与升级步骤](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.3.0.md) · [按页读 PDF](https://github.com/ZekaiShi/Orivii/blob/main/docs/interaction-preview.md#按页读-pdf) · [B 站片段教程](https://github.com/ZekaiShi/Orivii/blob/main/docs/bilibili.md)
 
 ## 快速开始
 
-**1.2.0 安装包**见 [GitHub Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.2.0)。
+**1.3.0 安装包**见 [GitHub Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.0)。
 
 **已在使用 DSH？** 安装插件、选一个资料目录，就可以开始。模型沿用你在 DSH 中配置的服务。
 
 1. **安装。** Web 用户在运行 DSH 的电脑上执行：
 
    ```powershell
-   dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.2.0/dsh-orivii-1.2.0.tgz
+   dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
    ```
 
-   Linux / macOS 将 `dsh.cmd` 改为 `dsh`。Desktop 用户在应用内插件管理中添加同一个 [1.2.0 安装包地址](https://github.com/ZekaiShi/Orivii/releases/download/v1.2.0/dsh-orivii-1.2.0.tgz)，按提示加载新版。
+   Linux / macOS 将 `dsh.cmd` 改为 `dsh`。Desktop 用户在应用内插件管理中添加同一个 [1.3.0 安装包地址](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz)，按提示加载新版。
 2. **打开。** 点击左侧 **Orivii**，选择工作空间，设置名字与解锁密码。
 3. **认识一下。** 发一句「叫我小林就好，平时说话简短一点」，开始你们的第一段对话。
 
-需要 Node.js **≥24.2.0**、兼容的 DSH **0.2.1** 系列和可用模型。**npm 包名是 `dsh-orivii`**；`dsh-companion` 是其他项目，别装错。
+需要 Node.js **≥24.2.0**、可用的 DSH 模型，以及兼容的 DSH **0.2.x 或 0.3.x** 版本（插件声明范围为 `^0.2.1-rc.2 || ^0.3.0-rc.2`）。npm 包名为 **`dsh-orivii`**。
 
 [Windows PowerShell / Linux 安装步骤、Market 与离线安装 →](https://github.com/ZekaiShi/Orivii/blob/main/docs/getting-started.md)
 
@@ -107,6 +107,7 @@
 | 查资料 | 「请查一下 Node.js 最新 LTS 版本。」 |
 | 图文解释 | 「用两栏比较这两个方案，再画出选择流程。只使用我给出的数据。」 |
 | 交互演示 | 「用滑块调整数量，实时显示总价。单价设为 12，标成演示数据。」 |
+| PDF 正文 | 上传文件后问「第 3 页的申请条件有哪些？逐条列出，并附上原文。」 |
 | B 站截图 | 「把这个视频中讲到字形的画面发给我，再解释一下。已有截图就直接用。」再附上 BV 号。 |
 | 提醒 | 「10 分钟后提醒我起来活动一下。」再问「我现在有哪些提醒？」 |
 | 改期 | 「刚才活动的提醒改到 20 分钟后。」或「取消刚才那条活动提醒」。 |
@@ -122,6 +123,7 @@
 | 调整称呼、聊天方式，使用搜索与提醒 | [日常使用](https://github.com/ZekaiShi/Orivii/blob/main/docs/usage.md) |
 | 创建多个角色，减少重复解锁 | [多个 Orivii 与解锁](https://github.com/ZekaiShi/Orivii/blob/main/docs/identities.md) |
 | 比较方案、看图表、生成完整图文 | [图文气泡与交互](https://github.com/ZekaiShi/Orivii/blob/main/docs/visuals.md) |
+| 按页读 PDF、识别扫描页 | [图片与附件](https://github.com/ZekaiShi/Orivii/blob/main/docs/interaction-preview.md#按页读-pdf) |
 | 连接 B 站、扫码、截图与读取字幕 | [B 站使用指南](https://github.com/ZekaiShi/Orivii/blob/main/docs/bilibili.md) |
 | 约定提醒、派发工作、核对结果 | [提醒与后台工作](https://github.com/ZekaiShi/Orivii/blob/main/docs/reminders-and-work.md) |
 | 升级、换电脑、保护聊天资料 | [数据与迁移](https://github.com/ZekaiShi/Orivii/blob/main/docs/data-and-privacy.md) |
@@ -132,7 +134,7 @@
 
 **现在可以使用：** 文字与图片聊天、附件收发、表情、跨聊天连续状态、联网查询、B 站插件读取、自然语言提醒、后台委托、多角色、外观与解锁期限。
 
-**继续完善：** Office 与 PDF 正文解析、知识纠错与召回、科研工作流、更多官方消息渠道及语音通话。同步陪看、网页共读与指定话题探索提供默认关闭的预览入口，依赖宿主配置。
+**接下来**会继续完善 Office 文档处理、知识纠错与召回、科研工作流和更多官方消息渠道。视频进度同步、网页共读与指定话题探索默认关闭，依赖宿主配置。
 
 [查看完整更新计划](https://github.com/ZekaiShi/Orivii/blob/main/UPDATES.md) · [查看已发布更新](https://github.com/ZekaiShi/Orivii/blob/main/CHANGELOG.md)
 

@@ -2,7 +2,7 @@ import {AsyncLocalStorage} from 'node:async_hooks'
 import {createHash} from 'node:crypto'
 import {prepareImageFile} from '@deepseek-ai/dsh-attachment-local'
 
-// DSH 0.2.1 image blocks require an attachment reference. Keep companion
+// DSH image blocks require an attachment reference. Keep companion
 // frames in the current async request instead of publishing durable objects.
 // The three public read methods delegate unchanged outside this scope. Never
 // replace the attachment service, its admission policy, or its write methods.
@@ -34,13 +34,20 @@ export function attachFrameInput(store){
         }
         const [target,signal]=args
         signal?.throwIfAborted()
-        if(!target||![target.width,target.height,target.maxBytes].every(n=>Number.isSafeInteger(n)&&n>0))throw new Error('Invalid frame projection')
-        const width=Math.min(target.width,frame.ref.width),height=Math.min(target.height,frame.ref.height),maxBytes=Math.min(target.maxBytes,POLICY.maxBytes)
-        const key=JSON.stringify([width,height,maxBytes])
+        // DSH 0.3 separates the preferred encoding size from the hard cap.
+        // Legacy routes carry only maxBytes. Keep both constraints scoped to
+        // this projection, including when the same frame is requested twice.
+        const cap=target?.maxImageBytes??target?.maxBytes,preferred=target?.imageTargetBytes??cap
+        if(!target||![target.width,target.height,cap,preferred].every(n=>Number.isSafeInteger(n)&&n>0)||preferred>cap)throw new Error('Invalid frame projection')
+        const width=Math.min(target.width,frame.ref.width),height=Math.min(target.height,frame.ref.height),maxBytes=Math.min(preferred,POLICY.maxBytes)
+        const limit=Math.min(cap,POLICY.maxBytes),key=JSON.stringify([width,height,maxBytes,limit])
         if(!frame.variants.has(key))frame.variants.set(key,(async()=>{
-          const projected=await prepareImageFile({data:frame.data,mediaType:frame.ref.mediaType},LIMITS,{maxPixels:width*height,maxDimension:Math.max(width,height),maxBytes})
+          const projected=width===frame.ref.width&&height===frame.ref.height&&frame.data.byteLength<=maxBytes
+            ?frame
+            :await prepareImageFile({data:frame.data,mediaType:frame.ref.mediaType},LIMITS,{maxPixels:width*height,maxDimension:Math.max(width,height),maxBytes})
           signal?.throwIfAborted();frame.signal?.throwIfAborted()
           if(frame.closed)throw new Error('Companion frame lease has ended')
+          if(projected.data.byteLength>limit)throw new Error('Frame exceeds request byte limit')
           return {variantId:digest(frame.ref.attachmentId+key),attachment:frame.ref,data:projected.data,
             mediaType:projected.ref.mediaType,bytes:projected.data.byteLength,width:projected.ref.width,height:projected.ref.height,depth:'uchar',space:'srgb',hasAlpha:false}
         })())

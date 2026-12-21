@@ -320,7 +320,8 @@ test('rendered workspace form uses its injected plugin context for setup, chat, 
       }
       await click(button('返回设置'))
       await click(button('陪伴与连接'))
-      await waitFor(()=>renderer.root.findAllByType('p').some(n=>n.children.some(s=>typeof s==='string'&&s.includes('画面默认交给当前对话模型'))))
+      await waitFor(()=>renderer.root.findAllByType('p').some(n=>n.children.some(s=>typeof s==='string'&&s.includes('视频窗口只同步播放进度'))))
+      assert.ok(!renderer.root.findAllByType('label').some(n=>n.children.includes('暂停时偶尔说说感受')))
       await click(button('返回设置'))
       await click(button('关闭'))
       await click(button('更多'))

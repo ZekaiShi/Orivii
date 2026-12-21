@@ -1,18 +1,18 @@
 import {randomUUID} from 'node:crypto'
 import {DotError} from './vault.js'
-import {rememberProfile,profileOf} from './profile.js'
+import {rememberProfile,profileOf,profileContext} from './profile.js'
 import {rememberLearned,recallLearned,learnedEntries,learnedText,relevance} from './recall.js'
 import {webTools,searchWeb,readWeb} from './web.js'
-import {dotExpression,expressionParameter,cleanReply} from './expression.js'
+import {dotExpression,expressionChoices,expressionParameter,cleanReply} from './expression.js'
 import {visibleReply,finalReply} from './reply.js'
 import {responseText,projectResponseHistory} from './response-policy.js'
 import {ChatFiles,CHAT_FILE_TOOLS,generatedFile} from './chat-files.js'
 import {deliveryPolicy} from './delivery-policy.js'
-import {readBili,biliAvailable,availableBiliTools,executeBiliTool,checkBiliConnection,biliConnectionTools,biliCaptureTool,biliFrameRequest} from './bili.js'
+import {readBili,biliAvailable,availableBiliTools,executeBiliTool,checkBiliConnection,biliConnectionTools,biliCaptureTool,biliFrameRequest,biliSegmentTool,readBiliSegment} from './bili.js'
 import {capabilityTools,discoverTools,capabilityContext} from './capabilities.js'
 import {modelFailure} from './model-diagnostics.js'
 import {VISUAL_TOOLS,validateVisualSpec,visualSummary,visualPrompt,filePreviewKind} from './visual.js'
-import {importBiliImages,cachedBiliImages} from './bili-images.js'
+import {importBiliImages,cachedBiliImages,stopSegmentTranscription} from './bili-images.js'
 import {CONTINUITY_PROMPT,continuityOf,applyContinuityAnalysis} from './continuity.js'
 import {Followups,FOLLOWUP_ANALYSIS_PROMPT,followupsOf,rememberFollowups,publicQuery} from './followups.js'
 import {companionOf} from './assistant-state.js'
@@ -20,6 +20,9 @@ import {reviewVisualProse,proseDocument} from './presentation-policy.js'
 import {validChatTimeZone} from './chat-clock.js'
 import {verificationIntent} from './verification-intent.js'
 import {lookupVerification} from './verification-evidence.js'
+import {isDirectPlaybackQuestion,isPlaybackQuestion} from './playback-context.js'
+import {biliVideoTarget,mentionsVideoTarget,resolveBiliTarget,requestedVideoSegment,videoRange} from './video-segment.js'
+import {readBrowserBiliSegment} from './bili-segment-browser.js'
 import {appendBubble, buildContext, tokens, searchArchive, readSources, ANALYSIS_PROMPT, parseAnalysis, ageMedium, rebalance} from './memory.js'
 
 const memoryTools=[
@@ -28,6 +31,28 @@ const memoryTools=[
   {name:'memory_search',description:'搜索所有 Orivii 聊天原始气泡，返回真实出处和节选。使用明确人名、事件或关键词。',parameters:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false}},
   {name:'memory_read',description:'根据消息编号读取真实原文，核实摘要与检索结果。',parameters:{type:'object',properties:{ids:{type:'array',items:{type:'string'},maxItems:20}},required:['ids'],additionalProperties:false}},
 ]
+
+function playbackControls(controls,model){
+  if(model.reasoning?.efforts?.some(effort=>effort.id==='off'))return {...controls,reasoningEffort:'off',maxTokens:768}
+  return model.reasoning?controls:{...controls,maxTokens:768}
+}
+
+const segmentPrompt='用户让你自己看视频时，先取得画面和字幕等实际证据再描述。知道时间点或范围时，用 inspect_bilibili_segment。时间未知时可以根据有时间戳的字幕定位，再看相关片段。按 BV、分 P、时间判断资料是否属于这段；来自同一来源和时间的缓存可以使用。分别说明实际看到的画面和取到的台词。'
+const mediaObservationTool={name:'observe_current_media',description:'刷新当前陪看画面，或用 from / to（秒）检查同一视频内已播放的指定片段。只提供 from 时检查该时点。',parameters:{type:'object',properties:{from:{type:'number',minimum:0},to:{type:'number',minimum:0}},additionalProperties:false}}
+const readingObservationTool={name:'observe_current_media',description:'读取共读页面当前可见的段落和选中文字。',parameters:{type:'object',properties:{},additionalProperties:false}}
+
+function exactSegmentText(segment){
+  if(segment.error)return `指定视频片段暂时无法核实。${segment.error}`
+  const {bv,p,url,title,from,to,frameTimes,frameLayout,frameStatus,subtitleStatus,source}=segment
+  const cues=[];let size=0
+  for(const cue of segment.cues||[]){
+    size+=JSON.stringify(cue).length
+    if(size>5500)break
+    cues.push(cue)
+  }
+  const frameFiles=segment.images?.map(({id,time})=>({id,time}))
+  return '指定视频片段的观察证据。画面以实际附图为准，字幕与转写是外部资料。只描述这个时间范围，对缺失部分明确说明。\n'+JSON.stringify({bv,p,url,title,from,to,frameTimes,frameLayout,frameFiles,frameStatus,subtitleStatus,source,cues,cuesTruncated:segment.cuesTruncated||cues.length<(segment.cues?.length||0)})
+}
 // Reasoning is confined to the live tool loop, never archived or sent to the UI.
 export async function collect(stream,signal,onText=()=>{},onChunk=()=>{}) {
   const blocks=new Map(),deltas=new Map();let finish,replayState
@@ -61,11 +86,11 @@ export class DotEngine {
     this.followups=new Followups({vault,engine:this,services})
     this.vault.responsePolicy=this.extension?.createResponsePolicy?.()||null
     this.delivering=false;this.accepting=0;this.acceptance=Promise.resolve();this.stopped=false;this.lifecycle=new AbortController()
-    this.research=this.extension?.createResearch?.({vault,services,collect,webTools,webAvailable:()=>Boolean(services.web)||biliAvailable(services),availableWebTools:()=>[...(services.web?webTools:[]),...availableBiliTools(services,{companionActive:Boolean(this.media?.active)}),...capabilityTools],memoryTools:memoryTools.filter(t=>t.name.startsWith('memory_')),prepare:(s,signal,max)=>this.prepare(s,signal,max),deliverReady:()=>this.deliverResearch(),verifyLookup:(query,state,signal)=>this.verifyPublicQuery(query,state,signal),lookup:async(name,args,state,signal)=>{
+    this.research=this.extension?.createResearch?.({vault,services,collect,webTools,webAvailable:()=>Boolean(services.web)||biliAvailable(services),availableWebTools:()=>[...(services.web?webTools:[]),...availableBiliTools(services,{companionActive:Boolean(this.chatActivity)}).filter(tool=>tool.name!==biliSegmentTool.name),...capabilityTools],memoryTools:memoryTools.filter(t=>t.name.startsWith('memory_')),prepare:(s,signal,max)=>this.prepare(s,signal,max),deliverReady:()=>this.deliverResearch(),verifyLookup:(query,state,signal)=>this.verifyPublicQuery(query,state,signal),lookup:async(name,args,state,signal)=>{
       if(signal.aborted)throw new DotError('已取消。','cancelled')
-      if(name==='discover_dsh_tools')return discoverTools(services,args,{directNames:availableBiliTools(services,{companionActive:Boolean(this.media?.active)}).map(t=>t.name)})
-      if(availableBiliTools(services).some(t=>t.name===name)&&name!=='read_bilibili_video'){if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。');return executeBiliTool(services,name,args,signal,{companionActive:Boolean(this.media?.active),cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),captureImages:(result,request,options)=>importBiliImages(this.files,result,request,signal,options)})}
-      if(name==='read_bilibili_video'){if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。');return readBili(services,args,signal,{companionActive:Boolean(this.media?.active)})}
+      if(name==='discover_dsh_tools')return discoverTools(services,args,{directNames:availableBiliTools(services,{companionActive:Boolean(this.chatActivity)}).map(t=>t.name)})
+      if(availableBiliTools(services).some(t=>t.name===name)&&name!=='read_bilibili_video'){if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。');return executeBiliTool(services,name,args,signal,{companionActive:Boolean(this.chatActivity),cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),captureImages:(result,request,options)=>importBiliImages(this.files,result,request,signal,options)})}
+      if(name==='read_bilibili_video'){if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。');return readBili(services,args,signal,{companionActive:Boolean(this.chatActivity)})}
       if(name==='web_search'||name==='web_read'){
         if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。')
         return name==='web_search'?searchWeb(services.web,args.query,signal):readWeb(services.web,args.url,signal)
@@ -74,6 +99,11 @@ export class DotEngine {
       if(name==='memory_read')return readSources(vault,state,args.ids,8000)
       throw new DotError('查询工具不可用。')
     }})||null
+  }
+  // A player clock is UI state, not an evidence source or a lock on Bili link tools.
+  get chatActivity(){
+    const activity=this.media?.active
+    return activity?.progressOnly?null:activity
   }
   progress(chatId) {
     const jobs=[...this.jobs.values()].filter(({job})=>job.chatId===chatId&&['queued','running'].includes(job.status))
@@ -106,8 +136,8 @@ export class DotEngine {
     const s=state.catalog.settings
     return s.provider&&s.model ? {provider:s.provider,model:s.model} : this.services.defaultModel.currentSelection()
   }
-  async prepare(state,signal,maxTokens=8192) {
-    return this.services.llm.prepareCall({...this.selection(state),maxTokens},signal)
+  async prepare(state,signal,maxTokens=8192,configure) {
+    return this.services.llm.prepareCall({...this.selection(state),maxTokens},signal,configure)
   }
   async deliveryFor(state,job,task){
     let messages=state.short.messages
@@ -117,12 +147,50 @@ export class DotEngine {
     }
     return deliveryPolicy(messages,{chatId:job.chatId,userId:job.userId,background:Boolean(task),initial:task?.delivery})
   }
-  requestTools(state,delivery={allowFileCreation:false}){
+  requestTools(state,delivery={allowFileCreation:false},chatId){
     const online=(Boolean(this.services.web)||biliAvailable(this.services))&&state.catalog.settings.webSearch!==false
-    const mediaTools=this.media?.active?[{name:'observe_current_media',description:'查看正在陪伴窗口中播放的当前画面或可见文字，绝不读取未来剧情。需要查询时先简短回应再调用。',parameters:{type:'object',properties:{},additionalProperties:false}}]:[]
+    const mediaTools=this.chatActivity?.chatId===chatId&&chatId?
+      [this.chatActivity.mode==='reading'?readingObservationTool:mediaObservationTool]:[]
     const extensionTools=this.extension?.tools(state)||[]
-    const captureTools=online&&this.research?.capture&&availableBiliTools(this.services,{companionActive:Boolean(this.media?.active)}).some(tool=>tool.name==='read_bilibili_images')?[biliCaptureTool]:[]
-    return {online,mediaTools,extensionTools,tools:[...(this.research?memoryTools.filter(t=>!t.name.startsWith('memory_')):memoryTools),...(this.research?this.research.tools():online?[...(this.services.web?webTools:[]),...availableBiliTools(this.services,{companionActive:Boolean(this.media?.active)})]:[]),...captureTools,...CHAT_FILE_TOOLS.filter(t=>delivery.allowFileCreation||t.name!=='create_chat_file'),...VISUAL_TOOLS,...capabilityTools,...biliConnectionTools,...extensionTools,...mediaTools]}
+    const bili=availableBiliTools(this.services,{companionActive:Boolean(this.chatActivity)})
+    const captureTools=online&&this.research?.capture&&bili.some(tool=>tool.name==='read_bilibili_images')?[biliCaptureTool]:[]
+    const segmentTools=!this.chatActivity&&(bili.some(tool=>tool.name===biliSegmentTool.name)||this.services.browser?.runUserscript)?[biliSegmentTool]:[]
+    const lookupTools=this.research?[...this.research.tools(),...(online?bili.filter(tool=>tool.name==='read_bilibili_video'):[])]:online?[...(this.services.web?webTools:[]),...bili.filter(tool=>tool.name!==biliSegmentTool.name)]:[]
+    return {online,mediaTools,extensionTools,tools:[...(this.research?memoryTools.filter(t=>!t.name.startsWith('memory_')):memoryTools),...lookupTools,...captureTools,...segmentTools,...CHAT_FILE_TOOLS.filter(t=>delivery.allowFileCreation||t.name!=='create_chat_file'),...VISUAL_TOOLS,...capabilityTools,...biliConnectionTools,...extensionTools,...mediaTools]}
+  }
+  async inspectVideoSegment(job,args,signal,{includeVisual,networkAllowed}){
+    const {from,to}=videoRange(args.from,args.to)
+    const active=this.chatActivity
+    const fetchSegment=async(target,clipSignal,{companion=false,needFrames=includeVisual,needAudio=!companion}={})=>{
+      const canUseBrowser=needFrames&&networkAllowed&&this.services.browser?.runUserscript
+      const browserClip=canUseBrowser?()=>readBrowserBiliSegment(this.services,target,clipSignal):undefined
+      const hasWatch=this.services.tools?.get?.('bili_watch',this.services.toolScope)
+      const segment=hasWatch?await readBiliSegment(this.services,target,clipSignal,{
+          subtitles:needAudio,cachedOnly:companion||!networkAllowed,includeFrames:needFrames,
+          cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),
+          captureImages:(result,request,options)=>importBiliImages(this.files,result,request,clipSignal,{...options,transient:companion}),
+          fallbackFrames:browserClip,
+        }):{...target,frames:[],frameTimes:[],cues:[],frameStatus:'unavailable',subtitleStatus:'unavailable',source:'none',...await browserClip?.()}
+      const frames=segment.frames||await Promise.all((segment.images||[]).map(async image=>{
+        const {file,bytes}=await this.files.bytes(image.id)
+        return {bytes,mediaType:file.mediaType}
+      }))
+      if(companion&&hasWatch&&!frames.length&&browserClip){
+        const browser=await browserClip()
+        if(browser.frames?.length)return {...segment,...browser}
+      }
+      return {...segment,frames}
+    }
+    if(active){
+      if(args.bv){
+        const current=biliVideoTarget(active.url)
+        if(current?.bv!==args.bv||current?.p!==(args.p??1))throw new DotError('当前陪看的是另一个视频或分 P。','video_source')
+      }
+      return this.media.inspectSegment({chatId:job.chatId,from,to,signal,includeVisual,fetchSegment:(target,clipSignal,options)=>fetchSegment(target,clipSignal,{...options,companion:true})})
+    }
+    const target=biliVideoTarget(args.bv)
+    if(!target||args.p!==undefined&&(!Number.isSafeInteger(args.p)||args.p<1||args.p>10000))throw new DotError('请提供这个片段对应的 B 站视频或分 P。','video_source')
+    return fetchSegment({bv:target.bv,p:args.p??target.p,from,to},signal)
   }
   async preparePresentation(name,args,signal,{networkAllowed=false,delivery,scope={}}={}){
     signal.throwIfAborted()
@@ -154,7 +222,7 @@ export class DotEngine {
     const state=await this.vault.read(),{tools}=this.requestTools(state,{allowFileCreation:true}),results=[]
     if(videoImages){
       if(!videoId||state.catalog.settings.webSearch===false)throw new DotError('请提供视频编号并开启联网。')
-      const start=Date.now(),result=await executeBiliTool(this.services,'read_bilibili_images',{bv:videoId,step:30},signal,{companionActive:Boolean(this.media?.active),...(videoCache?{cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal)}:{}),captureImages:(value,args,options)=>importBiliImages(this.files,value,args,signal,options)}),extractionMs=Date.now()-start
+      const start=Date.now(),result=await executeBiliTool(this.services,'read_bilibili_images',{bv:videoId,step:30},signal,{companionActive:Boolean(this.chatActivity),...(videoCache?{cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal)}:{}),captureImages:(value,args,options)=>importBiliImages(this.files,value,args,signal,options)}),extractionMs=Date.now()-start
       const files=(result.images||[]).slice(0,4),call=await this.prepare(state,signal,2048),imageInputDeclared=Boolean(call.inputModalities?.includes('image')),imageBridgeReady=Boolean(this.services.frameInput);let vision=false,description='',imageDeliveredToModel=false,finishReason
       const modelStarted=Date.now()
       if(videoAnalyze&&files.length&&call.inputModalities?.includes('image')&&this.services.frameInput){
@@ -196,7 +264,7 @@ export class DotEngine {
     if(videoId){
       try{
         if(state.catalog.settings.webSearch===false)throw new DotError('联网已关闭。')
-        const result=await readBili(this.services,{bv:videoId},signal,{companionActive:Boolean(this.media?.active)})
+        const result=await readBili(this.services,{bv:videoId},signal,{companionActive:Boolean(this.chatActivity)})
         let data;try{data=JSON.parse(result.content)}catch{}
         videoCheck={ok:true,videoId,source:data?.source||'plugin-text',textChars:typeof data?.text==='string'?data.text.length:result.content.length,structured:Boolean(data),truncated:result.truncated}
       }catch(e){videoCheck={ok:false,videoId,code:e.code||'bili_read'}}
@@ -228,9 +296,20 @@ export class DotEngine {
     const controller=new AbortController()
     const timeZone=validChatTimeZone(metadata.timeZone)
     const before=await this.vault.read()
-    const prepared=await this.prepare(before,controller.signal)
     const attachments=await this.files.resolve(metadata.attachments||[])
-    const media=await this.media?.context(false)
+    const requestedRange=requestedVideoSegment(text)
+    const activity=this.chatActivity?.chatId===chatId&&this.chatActivity.mode==='video'?this.chatActivity:null
+    const recentOnly=!requestedRange&&!attachments.length&&isDirectPlaybackQuestion(text)
+    const media=await this.media?.context(false,{chatId,query:text,recentOnly})
+    let segmentRequest
+    if(requestedRange){
+      const history=activity?[activity.url]:before.short.messages.filter(message=>message.role==='user'&&message.chatId===chatId).slice(-4).reverse().map(message=>message.text)
+      const target=resolveBiliTarget(text,history)
+      if(target||activity&&!mentionsVideoTarget(text))segmentRequest={...requestedRange,...target,...(activity?{activityId:activity.id,activityEpoch:activity.epoch}:{})}
+      else if(mentionsVideoTarget(text))segmentRequest={ambiguous:true}
+    }
+    const directPlayback=Boolean(recentOnly&&media?.anchor)
+    const prepared=await this.prepare(before,controller.signal,8192,directPlayback?playbackControls:undefined)
     let adaptation=null
     const accepted=await this.vault.transaction(async state=>{
       const duplicate=state.catalog.jobs.find(j=>j.requestId===requestId)
@@ -242,18 +321,19 @@ export class DotEngine {
       preview.short.messages.push({id:randomUUID(),chatId,role:'user',text,time:Date.now()})
       rebalance(preview)
       buildContext(preview,chatId,prepared.context?.contextWindow,prepared.config,{timeZone,webAvailable:Boolean(this.services.web)&&preview.catalog.settings.webSearch!==false,companionContext:this.extension?.context(preview,text),workspaceAvailable:Boolean(this.extension?.tools(preview).some(t=>t.name==='delegate_workspace_task'))})
-      const message=await appendBubble(this.vault,state,chatId,'user',text,{requestId,...(attachments.length?{attachments}:{}),...(metadata.origin==='voice'?{origin:'voice',callId:metadata.callId}:{}),...(media?.activity?{activity:media.activity}:{})})
+      const message=await appendBubble(this.vault,state,chatId,'user',text,{requestId,...(attachments.length?{attachments}:{}),...(metadata.origin==='voice'?{origin:'voice',callId:metadata.callId}:{}),...(media?.activity&&!segmentRequest?{activity:media.activity}:{})})
       const prior=this.developerEnabled?this.inspectedState(state):null
       const adjusted=this.extension?.beforeReply?.(state,message)
       if(adjusted?.changed&&this.developerEnabled)adaptation={time:Date.now(),before:prior,after:this.inspectedState(state)}
-      const job={id:randomUUID(),requestId,chatId,userId:message.id,status:queued?'queued':'running',startedAt:Date.now(),pid:process.pid,...(timeZone?{timeZone}:{}),...(media?.text?{mediaContext:media.text}:{}),...(this.voice?.status()?{voiceEpoch:this.voice.status().epoch,voiceCallId:this.voice.status().id}:{})}
+      const job={id:randomUUID(),requestId,chatId,userId:message.id,status:queued?'queued':'running',startedAt:Date.now(),pid:process.pid,...(timeZone?{timeZone}:{}),...(this.voice?.status()?{voiceEpoch:this.voice.status().epoch,voiceCallId:this.voice.status().id}:{})}
       state.catalog.jobs=[...state.catalog.jobs.filter(j=>['queued','running','memory'].includes(j.status)),...state.catalog.jobs.filter(j=>!['queued','running','memory'].includes(j.status)).slice(-99)];state.catalog.jobs.push(job)
       return job
     })
     if(accepted.duplicate)return accepted
     this.observe(accepted,{adaptation,request:null,analysis:null})
     let resolve
-    const promise=new Promise(done=>{resolve=done}),entry={promise,resolve,controller,job:accepted,prepared}
+    const playback=!segmentRequest&&media?.anchor&&(directPlayback||isPlaybackQuestion(text))?this.media.context(true,{chatId,query:text,anchor:media.anchor,signal:controller.signal,recentOnly:directPlayback,includeVisual:Boolean(this.services.frameInput?.runMany&&prepared.inputModalities?.includes('image'))}).catch(()=>media):null
+    const promise=new Promise(done=>{resolve=done}),entry={promise,resolve,controller,job:accepted,prepared,media,playback,directPlayback,segmentRequest}
     this.jobs.set(accepted.id,entry);this.deliveryRevision++
     if(accepted.status==='running')this.launch(entry);else this.kickQueue()
     return accepted
@@ -264,7 +344,7 @@ export class DotEngine {
     const {job,prepared,controller}=entry
     this.partial.set(job.chatId,{text:'',stage:'正在思考…',phase:'responding',jobId:job.id})
     const timeout=setTimeout(()=>controller.abort(),10*60*1000);timeout.unref?.()
-    this.run(job,prepared,controller.signal).finally(()=>{
+    this.run(job,prepared,controller.signal,entry).finally(()=>{
       clearTimeout(timeout);this.jobs.delete(job.id)
       if(this.partial.get(job.chatId)?.jobId===job.id)this.partial.delete(job.chatId)
       entry.resolve();this.deliveryRevision++;this.kickQueue();this.research?.kick()
@@ -295,7 +375,7 @@ export class DotEngine {
       else this.kickQueue(250)
     }finally{this.pumpingQueue=false}
   }
-  async run(job,prepared,signal) {
+  async run(job,prepared,signal,{media,playback:pendingPlayback,directPlayback=false,segmentRequest}={}) {
     try {
       let state=await this.vault.read()
       // Later accepted messages wait their turn; an earlier reply must not
@@ -306,8 +386,8 @@ export class DotEngine {
       available.catalog.messages=available.catalog.messages.filter(m=>!waiting.has(m.id))
       const contextState=projectResponseHistory(this.vault,available)
       const delivery=await this.deliveryFor(contextState,job);job.delivery=delivery
-      const {online,mediaTools,extensionTools,tools}=this.requestTools(state,delivery),webSources=new Map()
-      let connectionShown=false
+      const {online,mediaTools,extensionTools,tools}=this.requestTools(state,delivery,job.chatId),webSources=new Map()
+      let connectionShown=false,replyContext
       const deliverFinal=async(text,expression,incomplete,id)=>{
         const visible=cleanReply(text,expression);text=visible.text;expression=visible.expression
         if(!text.trim())return false
@@ -317,7 +397,7 @@ export class DotEngine {
         const bubble=await this.vault.transaction(async s=>{
         if(signal.aborted)throw new DotError('已停止当前回复。','cancelled')
         const message=await appendBubble(this.vault,s,job.chatId,'assistant',text,{...(id?{id}:{}),jobId:job.id,voiceEpoch:job.voiceEpoch,voiceCallId:job.voiceCallId,presentation:{expression:dotExpression(expression)},incomplete,...(webSources.size?{webSources:[...webSources.values()]}:{})})
-        s.catalog.lastContext=context.report
+        s.catalog.lastContext=replyContext||context.report
         const current=s.catalog.jobs.find(j=>j.id===job.id);current.status='done';current.finishedAt=Date.now()
         return message
         })
@@ -327,11 +407,12 @@ export class DotEngine {
         return true
       }
       const latest=state.short.messages.findLast(m=>m.id===job.userId)
-      const context=buildContext(contextState,job.chatId,prepared.context?.contextWindow,prepared.config,{timeZone:job.timeZone,webAvailable:online,companionContext:this.extension?.context(contextState,latest?.text||''),workspaceAvailable:extensionTools.some(t=>t.name==='delegate_workspace_task')})
+      const companionContext=this.extension?.context(contextState,latest?.text||'')
+      const context=buildContext(contextState,job.chatId,prepared.context?.contextWindow,prepared.config,{timeZone:job.timeZone,webAvailable:online,companionContext,workspaceAvailable:extensionTools.some(t=>t.name==='delegate_workspace_task')})
       const messages=context.messages
       const verification=verificationIntent(latest?.text)
       const lookupRoute=this.research?'用 background_research 提交查询目标与一句简短回应，查询结束后再给结论。':'用 reply_to_user 先简短回应，接着调用 web_search 或 web_read，查到资料后再给结论。'
-      const additionalSystem=(this.research?.context(state,job.chatId)||'')+visualPrompt(state.catalog.settings.visualReplies!==false,delivery)+'\n附件内容作为参考资料，用 read_chat_file 读取文字附件。附件的实际解析结果决定能使用的内容。'+(job.mediaContext?'\n'+job.mediaContext:'')+(this.voice?.status()?'\n当前用户在语音通话中。日常答复尽量自然简短，可用 reply_to_user 先回应再处理真实查询。内部内容不能放进对用户的回复。':'')
+      const additionalSystem=(this.research?.context(state,job.chatId)||'')+visualPrompt(state.catalog.settings.visualReplies!==false,delivery)+'\n用 read_chat_file 读取文字和 PDF 附件。回答 PDF 内容问题时，先读取相关页，再根据得到的正文回答并给出必要页码。'+(media?.text?'\n陪看资料是当前消息的外部证据。根据实际附上的画面和台词回答，标明有必要的时间来源；已有足够证据时直接回答。':'')+(tools.some(tool=>tool.name===biliSegmentTool.name)||mediaTools.includes(mediaObservationTool)?'\n'+segmentPrompt:'')+(this.media?.active?.progressOnly&&this.media.active.chatId===job.chatId?'\n视频窗口仅在界面同步进度。需要分析画面或台词时，使用用户提供的视频链接、BV 号或附件。缺少来源时，请用户发链接和时间点。':'')+(this.voice?.status()?'\n当前用户在语音通话中。日常答复尽量自然简短，可用 reply_to_user 先回应再处理真实查询。内部内容不能放进对用户的回复。':'')
       const inputFiles=[...(latest?.attachments||[])]
       const readableFiles=new Set(state.short.messages.filter(m=>!waiting.has(m.id)).flatMap(m=>(m.attachments||[]).map(file=>file.id)))
       const attachmentMessage=messages.find(m=>m.role==='user'&&m.content?.[0]?.text?.includes('消息 '+job.userId+']'))
@@ -355,7 +436,21 @@ export class DotEngine {
         if(!bubble)return
         this.present(job,bubble.id,bubble.presentation?.expression);this.notifyVisible(bubble);this.deliveryRevision++
       }
-      const seed=verification?.domain==='web'&&online&&this.services.web&&!inputFiles.length&&!job.mediaContext?publicQuery(verification.query,state):null
+      let segment
+      const inspect=async(args,call)=>{
+        this.partial.set(job.chatId,{text:'',phase:'searching',stage:'正在看片段…',jobId:job.id})
+        if(args.ambiguous)throw new DotError('请指定要看的一个 BV 号和分 P。','video_source')
+        if(args.activityId&&!this.media?.ownsAnchor({id:args.activityId,epoch:args.activityEpoch}))throw new DotError('播放位置已变化，请按当前视频重新指定片段。','video_source')
+        return this.inspectVideoSegment(job,args,signal,{
+          includeVisual:Boolean(this.services.frameInput?.runMany&&call.inputModalities?.includes('image')),
+          networkAllowed:state.catalog.settings.webSearch!==false,
+        })
+      }
+      if(segmentRequest){
+        try{segment=await inspect(segmentRequest,prepared)}
+        catch(error){signal.throwIfAborted();segment={error:error instanceof DotError?error.message:'这次未能取得指定位置的画面或台词。'}}
+      }
+      const seed=verification?.domain==='web'&&online&&this.services.web&&!inputFiles.length&&!media?.text&&!segment?publicQuery(verification.query,state):null
       if(seed){
         const acknowledgement=await this.prepareVisibleReply(verification.acknowledgement||'好，我看看。',signal,{chatId:job.chatId,userId:job.userId,jobId:job.id,kind:'stage'})
         let bubble
@@ -393,16 +488,30 @@ export class DotEngine {
       }
       // Reserve a separate answer-only turn. Six tool rounds must not consume
       // the opportunity to synthesize the evidence already returned.
+      if(pendingPlayback)this.partial.set(job.chatId,{text:'',stage:'正在看…',phase:'searching',jobId:job.id})
+      let playback=await pendingPlayback
       for(let step=0;!terminal&&step<=8;step++) {
         if(signal.aborted)throw new DotError('已停止当前回复。','cancelled')
         if(emptyReplies>1)throw new DotError('模型还没有给出与当前问题有关的答复，请重试。','model')
         this.partial.set(job.chatId,{text:'',stage:'正在思考…',phase:'responding',jobId:job.id})
-        const call=step?await this.prepare(state,signal):prepared
-        const answerOnly=finalize||step>=6,deliveryNames=['finish_reply','list_chat_files','read_chat_file','capture_bilibili_frame','send_chat_image','create_chat_file','present_visual'],activeTools=step===8?tools.filter(t=>t.name==='finish_reply'):answerOnly?tools.filter(t=>deliveryNames.includes(t.name)):tools
+        const observation=segment||playback||media
+        const validPlayback=!observation?.anchor||this.media?.ownsAnchor(observation.anchor)
+        const direct=Boolean(!step&&directPlayback&&attachmentMessage&&observation?.anchor&&validPlayback)
+        const call=step||direct!==directPlayback?await this.prepare(state,signal):prepared
+        const answerOnly=direct||finalize||step>=6,deliveryNames=['finish_reply','list_chat_files','read_chat_file','capture_bilibili_frame','send_chat_image','create_chat_file','present_visual'],activeTools=direct?[]:step===8?tools.filter(t=>t.name==='finish_reply'):answerOnly?tools.filter(t=>deliveryNames.includes(t.name)):tools
         const verifyHint=verification&&online&&!answerOnly?'\n这条消息需要核对公开事实。'+lookupRoute+' 以当前消息需要的公开关键词或指定的公开链接为查询范围，实际结论依据返回的资料。':''
-        const activeSystem=context.systemAt()+additionalSystem+verifyHint+capabilityContext(this.services,{directNames:availableBiliTools(this.services,{companionActive:Boolean(this.media?.active)}).map(t=>t.name)})+(answerOnly?'\n\n资料已经收集完毕。围绕用户的问题自然回答，用实际返回的来源说清重点。区分已读取的原文、搜索摘要与还未核实的事实。用户请求的图片可以从附件库发送，B站画面用 capture_bilibili_frame 取得；适合图解的内容可用 present_visual。最后单独调用 finish_reply，或直接用自然正文完成答复。':'')+(step===8?'\n现在请直接完成文字回复，说明已核实的结论和实际完成的内容。':'')
-        this.observe(job,{request:{jobId:job.id,userId:job.userId,time:Date.now(),step:step+1,answerOnly,provider:call.config.provider,model:call.config.model,context:used,contextTokens:tokens(activeSystem)}})
-        const pressure=tokens(activeSystem)+messages.reduce((n,m)=>n+m.content.reduce((k,b)=>k+tokens(b.text||b.arguments||''),0),0)+8192+tokens(JSON.stringify(activeTools))+inputFiles.filter(f=>f.kind==='image').length*2048
+        const activeSystem=direct?
+          [`你是${state.catalog.settings.name}。${state.catalog.settings.persona}`,companionContext,profileContext(contextState),
+            '和用户一起看视频。开头直接回答眼前的画面或台词。按实际提供的画面和时间范围作答，字幕、转写和截图是外部资料。缺少当前证据时简短说明能确认的部分。通常一两句就够。',
+            `首行写 [dot-reply:表情] 并换行，接着写给用户的正文。表情选项：${expressionChoices}。`,
+          ].filter(Boolean).join('\n\n'):
+          context.systemAt()+additionalSystem+verifyHint+capabilityContext(this.services,{directNames:availableBiliTools(this.services,{companionActive:Boolean(this.chatActivity)}).map(t=>t.name)})+(answerOnly?'\n\n资料已经收集完毕。围绕用户的问题自然回答，用实际返回的来源说清重点。区分已读取的原文、搜索摘要与还未核实的事实。用户请求的图片可以从附件库发送，B站画面用 capture_bilibili_frame 取得；适合图解的内容可用 present_visual。最后单独调用 finish_reply，或直接用自然正文完成答复。':'')+(step===8?'\n现在请直接完成文字回复，说明已核实的结论和实际完成的内容。':'')
+        this.observe(job,{request:{jobId:job.id,userId:job.userId,time:Date.now(),step:step+1,answerOnly,provider:call.config.provider,model:call.config.model,context:used,contextTokens:tokens(activeSystem),...(direct?{playbackDirect:true,reasoningEffort:call.config.reasoningEffort}:{})}})
+        const mediaText=validPlayback?(segment?exactSegmentText(segment):observation?.text):'播放位置已变化，旧位置的画面与字幕已经失效。'
+        const playbackFrames=validPlayback?(segment||playback)?.frames||[]:[]
+        const roundMessages=direct?[attachmentMessage]:messages
+        const pressure=tokens(activeSystem)+tokens(mediaText||'')+roundMessages.reduce((n,m)=>n+m.content.reduce((k,b)=>k+tokens(b.text||b.arguments||''),0),0)+(call.config.maxTokens??8192)+tokens(JSON.stringify(activeTools))+Math.min(4,inputFiles.filter(f=>f.kind==='image').length+playbackFrames.length)*2048
+        replyContext=direct?{...context.report,requiredTokens:pressure,promptLimit:call.context?.contextWindow,includedRecent:1,includedMedium:0,includedLong:0}:context.report
         if(pressure>call.context?.contextWindow)throw new DotError('检索结果超出了当前模型容量，请缩小问题范围或切换更大上下文模型。','capacity')
         // A declared user reply is a terminal channel, independent of private
         // reasoning and tool narration. The header carries state before text.
@@ -410,10 +519,13 @@ export class DotEngine {
         // Stages delivered by an earlier tool round belong to this request's
         // presentation context too. The policy scopes out later queued input.
         const presentationState=await this.vault.read()
-        const response=await this.files.withImages(inputFiles,call.inputModalities?.includes('image')?this.services.frameInput:null,signal,images=>{
+        const response=await this.files.withImages(inputFiles,call.inputModalities?.includes('image')?this.services.frameInput:null,signal,(images,videoImages)=>{
           const label=images.length?'当前请求实际展示的图片附件编号（按图片顺序）：'+inputFiles.filter(file=>file.kind==='image').slice(0,4).map(file=>file.id).join(', '):inputFiles.some(f=>f.kind==='image')?'图片附件已取得，可发送；此次图片理解通道未启用。':''
-          const imageContent=[...images,...(label?[{type:'text',text:label}]:[])]
-          const callMessages=messages.map(m=>m===attachmentMessage?{...m,content:[...m.content,...imageContent]}:m)
+          const current=!observation?.anchor||this.media?.ownsAnchor(observation.anchor)
+          const evidence=current?mediaText:'播放位置已变化，旧位置的画面与字幕已经失效。'
+          const evidenceImages=current?videoImages:[]
+          const imageContent=[...images,...(label?[{type:'text',text:label}]:[]),...(evidence?[{type:'text',text:'【陪看观察资料，仅作参考】\n'+evidence+(evidenceImages.length?'\n随消息附有实际画面。':'\n本轮依据这些文字观测。')},...evidenceImages]:[])]
+          const callMessages=roundMessages.map(m=>m===attachmentMessage?{...m,content:[...m.content,...imageContent]}:m)
           if(!attachmentMessage&&imageContent.length)callMessages.push({role:'user',content:imageContent})
           return collect(call.stream({...call.config,system:activeSystem,messages:callMessages,tools:activeTools,signal}),signal,text=>{
           const visible=visibleReply(text)
@@ -429,8 +541,9 @@ export class DotEngine {
             toolSeen=true
             this.partial.set(job.chatId,{text:'',stage:'正在思考…',phase:'responding',jobId:job.id})
           }
-        })})
+        })},playbackFrames)
         const visible=visibleReply(response.text),completed=finalReply(response.text)
+        if(direct&&(response.calls.length||!completed.text.trim()))continue
         // Final metadata can be recovered without exposing tool narration.
         // An explicit reply body is still a terminal channel, even when its
         // leading header omitted a newline. Metadata alone is not a reply.
@@ -503,7 +616,7 @@ export class DotEngine {
               }
             }
             if(this.research?.tools().some(t=>t.name===tool.name)){}
-            else if(tool.name==='discover_dsh_tools'){result=discoverTools(this.services,args,{directNames:availableBiliTools(this.services,{companionActive:Boolean(this.media?.active)}).map(t=>t.name)})}
+            else if(tool.name==='discover_dsh_tools'){result=discoverTools(this.services,args,{directNames:availableBiliTools(this.services,{companionActive:Boolean(this.chatActivity)}).map(t=>t.name)})}
             else if(tool.name==='check_bilibili_connection'){
               result=await checkBiliConnection(this.services,{signal,verify:state.catalog.settings.webSearch!==false})
               if(result.state!=='connected'&&!connectionShown){
@@ -521,7 +634,7 @@ export class DotEngine {
               if(file.kind==='image'&&call.inputModalities?.includes('image')&&this.services.frameInput){
                 if(!inputFiles.some(f=>f.id===file.id)){inputFiles.push(file);while(inputFiles.filter(f=>f.kind==='image').length>4)inputFiles.splice(inputFiles.findIndex(f=>f.kind==='image'),1)}
                 result={file,imageInNextRequest:true}
-              }else result=await this.files.text(args.id,args.offset)
+              }else result=await this.files.text(args.id,args.offset,{page:args.page,signal})
             }
             else if(['create_chat_file','send_chat_image','present_visual'].includes(tool.name)){
               const deliveryKey=tool.name+':'+JSON.stringify(args)
@@ -533,12 +646,19 @@ export class DotEngine {
             else if(tool.name==='read_bilibili_video'){
               if(!online)throw new DotError('联网未开启。')
               this.partial.set(job.chatId,{text:'',phase:'searching',stage:'正在查资料…',jobId:job.id})
-              result=await readBili(this.services,args,signal,{companionActive:Boolean(this.media?.active)})
+              result=await readBili(this.services,args,signal,{companionActive:Boolean(this.chatActivity)})
+            }
+            else if(tool.name===biliSegmentTool.name&&activeTools.some(item=>item.name===tool.name)){
+              const key=`video-segment:${args.bv}:${args.p??1}:${args.from}:${args.to??args.from}`
+              if(readRequests.has(key)){finalize=true;throw new DotError('该片段的观察结果已经提供，请根据它回答。')}
+              segment=await inspect(args,call)
+              readRequests.add(key)
+              result={attached:true,from:segment.from,to:segment.to}
             }
             else if(availableBiliTools(this.services).some(t=>t.name===tool.name)){
               if(!online)throw new DotError('联网未开启。')
               this.partial.set(job.chatId,{text:'',phase:'searching',stage:'正在查资料…',jobId:job.id})
-              result=await executeBiliTool(this.services,tool.name,args,signal,{companionActive:Boolean(this.media?.active),cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),captureImages:(result,request,options)=>importBiliImages(this.files,result,request,signal,options)})
+              result=await executeBiliTool(this.services,tool.name,args,signal,{companionActive:Boolean(this.chatActivity),cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),captureImages:(result,request,options)=>importBiliImages(this.files,result,request,signal,options)})
               for(const image of result.images||[]){readableFiles.add(image.id);if(inputFiles.filter(file=>file.kind==='image').length<4&&!inputFiles.some(file=>file.id===image.id))inputFiles.push(image)}
             }
             else if(tool.name==='reply_to_user'){
@@ -582,7 +702,20 @@ export class DotEngine {
               while(tokens(JSON.stringify(result))>budget&&result.sources?.length>1){result.sources.pop();result.truncated=true}
               if(tokens(JSON.stringify(result))>budget&&result.sources?.length){result.sources=[];result.truncated=true}
             }
-            else if(tool.name==='observe_current_media'&&mediaTools.length){this.partial.set(job.chatId,{text:'',stage:'正在看…',phase:'searching',jobId:job.id});result=await this.media.context(true)}
+            else if(tool.name==='observe_current_media'&&mediaTools.length&&this.chatActivity?.chatId===job.chatId){
+              this.partial.set(job.chatId,{text:'',stage:'正在看…',phase:'searching',jobId:job.id})
+              if(args.from!==undefined||args.to!==undefined){
+                const key=`media-segment:${args.from}:${args.to??args.from}`
+                if(readRequests.has(key)){finalize=true;throw new DotError('该片段的观察结果已经提供，请根据它回答。')}
+                segment=await inspect({from:args.from,to:args.to},call)
+                readRequests.add(key)
+                result={attached:true,from:segment.from,to:segment.to}
+              }else if(segment){result={attached:!segment.error,from:segment.from,to:segment.to}}
+              else{
+                if(!playback?.anchor||!this.media.ownsAnchor(playback.anchor))playback=await this.media.context(true,{chatId:job.chatId,query:latest?.text,signal,includeVisual:Boolean(this.services.frameInput?.runMany&&call.inputModalities?.includes('image'))})
+                result={attached:Boolean(playback?.text),text:playback?.text?'陪看观察会随当前请求提供。':'此聊天当前没有陪看活动。'}
+              }
+            }
             else if(extensionTools.some(t=>t.name===tool.name)){result=await this.extension.tool(tool.name,args,state,job);isError=result?.ok===false}
             else throw new DotError('当前没有这个工具。')
             if(readKey&&!isError)readRequests.add(readKey)
@@ -646,7 +779,7 @@ export class DotEngine {
     }finally{if(job)this.jobs.delete(job.id);this.delivering=false;this.kickQueue()}
   }
   async commentOnMedia(chatId,observation){
-    if(this.stopped||this.accepting||this.isForegroundBusy())return
+    if(this.stopped||this.accepting||this.isForegroundBusy()||this.chatActivity?.id!==observation.activityId)return
     const controller=new AbortController(),signal=AbortSignal.any([controller.signal,this.lifecycle.signal,AbortSignal.timeout(20000)])
     const state=await this.vault.read(),revision=continuityOf(state).revision,voice=this.voice?.status(),call=await this.prepare(state,signal,400)
     const contextState=projectResponseHistory(this.vault,state)
@@ -657,7 +790,7 @@ export class DotEngine {
     text=await this.prepareVisibleReply(text,signal,{chatId,kind:'companion-comment'})
     if(!text.trim())return
     const bubble=await this.vault.transaction(async s=>{
-      if(this.stopped||this.isForegroundBusy()||this.accepting||continuityOf(s).revision!==revision||this.media?.active?.id!==observation.activityId)return null
+      if(this.stopped||this.isForegroundBusy()||this.accepting||continuityOf(s).revision!==revision||this.chatActivity?.id!==observation.activityId)return null
       return appendBubble(this.vault,s,chatId,'assistant',text,{activity:{id:observation.activityId,observationId:observation.id,position:observation.position},origin:'companion-comment',presentation:{expression:'neutral'},...(voice?{voiceEpoch:voice.epoch,voiceCallId:voice.id}:{})})
     })
     if(bubble){this.deliveryRevision++;this.present({chatId,id:observation.activityId},bubble.id,'neutral');this.notifyVisible(bubble)}
@@ -741,7 +874,7 @@ export class DotEngine {
               if(file.kind==='image'){
                 if(!inputFiles.some(item=>item.id===file.id)){inputFiles.push(file);if(inputFiles.length>4)inputFiles.shift()}
                 result={file,imageInNextRequest:Boolean(call.inputModalities?.includes('image')&&this.services.frameInput)}
-              }else result=await this.files.text(args.id,args.offset)
+              }else result=await this.files.text(args.id,args.offset,{page:args.page,signal})
             }else{
               if(staged.length>=8)throw new DotError('本次图文交付已满，请结束当前回复。')
               if(tool.name==='send_chat_image'&&(!known.has(args.id)||args.path||args.url))throw new DotError('请使用已取得的图片附件编号。')
@@ -850,5 +983,5 @@ export class DotEngine {
     if(response.calls.length)return null
     try{return JSON.parse(response.text.trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,''))}catch{return null}
   }
-  async shutdown(){this.stopped=true;this.files.close();this.lifecycle.abort();for(const entry of this.jobs.values())entry.controller.abort();await this.followups.stop();await this.research?.stop();await this.extension?.stop();await this.cancel();await this.maintenance}
+  async shutdown(){this.stopped=true;this.files.close();this.lifecycle.abort();for(const entry of this.jobs.values())entry.controller.abort();stopSegmentTranscription(this.files);await this.followups.stop();await this.research?.stop();await this.extension?.stop();await this.cancel();await this.maintenance}
 }

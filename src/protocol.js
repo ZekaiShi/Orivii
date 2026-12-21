@@ -26,7 +26,7 @@ export function createDotRemote(z) {
     operation('identitySwitch',{identityId:id,password:z.string().max(1024).optional()}),
     operation('identityCreate',{name:z.string().min(1).max(200),persona:z.string().max(2000).optional(),password:z.string().max(1024).optional(),plaintext:z.boolean().optional(),plaintextAcknowledgement:z.string().max(100).optional(),sessionMode:sessionMode.optional()}),
     operation('liveSettings',{settings:live.optional()}),
-    operation('mediaStart',{chatId:id,url:z.string().max(2048),mode:z.enum(['video','reading'])}),
+    operation('mediaStart',{chatId:id,url:z.string().max(2048),mode:z.enum(['video','reading']),listen:z.boolean().optional()}),
     ...['mediaStop','mediaStatus'].map(action=>operation(action)),
     operation('fileBegin',{name:z.string().min(1).max(160),size:z.number().int().min(1).max(10485760),mediaType:z.string().max(100)}),
     operation('fileChunk',{id,offset:z.number().int().nonnegative(),data:z.string().max(131072)}),

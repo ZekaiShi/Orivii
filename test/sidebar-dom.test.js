@@ -144,8 +144,13 @@ test('real DOM sidebar opens Orivii, toggles inline chats, switches transcripts 
     await act(async()=>{collapsed=true;root.render(React.createElement(App))})
     assert.equal(dotRow().title,'小圆','collapsed native tooltip follows the name')
     assert.equal(doc.querySelector('.dot-sidebar-tree'),null)
+    let sidebarToggles=0
+    layout.toggleSidebar=()=>{sidebarToggles++}
+    await click(dotRow())
+    assert.equal(sidebarToggles,1,'the active rail button asks DSH to reopen the sidebar')
     await act(async()=>{collapsed=false;root.render(React.createElement(App))})
     assert.equal(doc.querySelector('[data-dot-title]').textContent,'小圆')
+    assert.equal(doc.querySelectorAll('.dot-sidebar-tree').length,1)
     for(const text of ['第一段聊天的小星星','第二段聊天的小月亮']){
       replyGate=new Promise(resolve=>{releaseReply=resolve})
       sendGate=new Promise(resolve=>{releaseSend=resolve})
@@ -215,6 +220,18 @@ test('real DOM sidebar opens Orivii, toggles inline chats, switches transcripts 
     await click([...doc.querySelectorAll('.dot-sidebar-chat-title')].find(b=>b.textContent==='第一段聊天的小星星'))
     await waitFor(()=>doc.querySelector('.dot-outgoing .dot-bubble')?.textContent==='第一段聊天的小星星')
     assert.equal(doc.querySelector('main').textContent.includes('第二段聊天的小月亮'),false)
+    // A DSH 0.3 user can unpin the entry and open it through the host More
+    // menu. The panel must still offer a way to switch chats without a rail.
+    const pinnedEntry=sidebarEntry
+    await act(async()=>{sidebarEntry=null;notifySlots()})
+    assert.equal(doc.querySelector('.dot-sidebar-mount'),null)
+    for(const title of ['第二段聊天的小月亮','第一段聊天的小星星']){
+      await click(button('更多'));await click(button('切换聊天'))
+      await click([...doc.querySelectorAll('.dot-details .dot-sidebar-chat-title')].find(b=>b.textContent===title))
+      await waitFor(()=>!doc.querySelector('.dot-details')&&doc.querySelector('.dot-outgoing .dot-bubble')?.textContent===title)
+      assert.equal(doc.querySelector('.dot-sidebar-mount'),null)
+    }
+    await act(async()=>{sidebarEntry=pinnedEntry;notifySlots()})
     await click(button('普通 DSH 会话'));assert.equal(regularClicks,1)
     await click(dotRow())
     await waitFor(()=>doc.querySelector('.dot-outgoing .dot-bubble')?.textContent==='第一段聊天的小星星')

@@ -1,3 +1,6 @@
+// Pause live video dialogue without changing saved preferences or link analysis.
+export const LIVE_VIDEO_QA = false
+
 export const DEFAULTS = Object.freeze({
   name: 'Orivii',
   persona: '像熟悉的人发私信一样自然交流，认真倾听，接住情绪，使用用户喜欢的称呼。不编造共同经历、记忆或工具结果。',
@@ -10,6 +13,18 @@ export const DEFAULTS = Object.freeze({
   hue: 38,
   sessions: [],
 })
+
+export function mediaStatusLabel(media) {
+  if(media.state!=='active')return media.lastError||'正在等待页面'
+  const title=media.title||'已选页面'
+  if(media.mode!=='video')return '正在共读 · '+title
+  const audio=media.audioStatus
+  const time=Math.max(0,Math.floor(media.time||0))
+  const clock=[Math.floor(time/60),time%60].map(n=>String(n).padStart(2,'0')).join(':')
+  const sound=!audio||audio.state==='disabled'?'':audio.state==='unavailable'?'声音不可用':
+    audio.state==='transcribing'?'转写中':audio.hasSpeech?'已转写':audio.reason?'等待播放':'等待语音'
+  return [media.paused?'已暂停':media.progressOnly?'同步进度':'陪看',clock,sound,title].filter(Boolean).join(' · ')
+}
 
 export function unwrap(result) {
   if (!result?.ok) throw new Error(result?.error?.message || 'DSH 服务未就绪，请检查连接及插件版本。')
