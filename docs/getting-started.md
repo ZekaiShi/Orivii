@@ -6,9 +6,9 @@
 
 先确认 **DSH 自己可以正常聊天**。Orivii 使用 DSH 中已经配置的模型，不需要另建一个模型账号。
 
-命令行安装需要 Node.js **24.2.0 或更高的兼容版本**，以及匹配 `^0.2.1-rc.2 || ^0.3.0-rc.2` 的 DSH 版本。未安装 DSH 时，先按 [DSH 官方说明](https://github.com/deepseek-ai/deepseek-harness) 完成安装和模型配置。
+命令行安装需要 Node.js **24.2.0 或更高的兼容版本**，以及匹配 `^0.2.1-rc.2 || ^0.3.0-rc.2 || ^0.4.0-alpha.1` 的 DSH 版本。未安装 DSH 时，先按 [DSH 官方说明](https://github.com/deepseek-ai/deepseek-harness) 完成安装和模型配置。
 
-下方使用 1.3.0 的 GitHub Release 地址。也可以先下载同一安装包，再从本地文件安装。npm 注册表可查到 1.3.0 后，可用 `dsh-orivii@1.3.0` 指定版本。[检查注册表](troubleshooting.md#npm-的-e404-是什么意思)
+下方使用 1.3.1 的 GitHub Release 地址。也可以先下载同一安装包，再从本地文件安装。npm 注册表可查到 1.3.1 后，可用 `dsh-orivii@1.3.1` 指定版本。[检查注册表](troubleshooting.md#npm-的-e404-是什么意思)
 
 ## 1. 选择你的安装方式
 
@@ -19,7 +19,7 @@
 打开应用内的插件管理，添加以下安装包地址。
 
 ```text
-https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
+https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz
 ```
 
 按宿主提示完成安装并重新启动。Desktop 与 Web 使用各自的插件配置；在 Web 中安装，不代表 Desktop 也已安装。
@@ -31,7 +31,7 @@ https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
 ```powershell
 node --version
 dsh.cmd --version
-dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
+dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz
 ```
 
 如果提示找不到 `dsh.cmd`，先确认 DSH 已安装、命令所在目录在 PATH 中，再重新打开 PowerShell。仅安装了 Desktop 的用户可使用上面的应用内入口。
@@ -43,7 +43,7 @@ dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/dow
 ```sh
 node --version
 dsh --version
-dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
+dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz
 ```
 
 在 DSH 后端所在的环境执行。例如 DSH 运行在 Linux 服务器上，就在该服务器安装；浏览器本身不负责安装插件。
@@ -52,20 +52,20 @@ dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/downloa
 
 市场目录已收录 **Orivii**，分类为 **AGI 探索**。在支持市场的 DSH 插件管理中搜索 `Orivii`，核对仓库是 **ZekaiShi/Orivii** 后安装。
 
-市场入口以实际显示的版本为准。要指定 1.3.0，请使用上面的安装包地址。[查看当前收录记录](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/ZekaiShi__Orivii.yml)
+市场入口以实际显示的版本为准。要指定 1.3.1，请使用上面的安装包地址。[查看当前收录记录](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/ZekaiShi__Orivii.yml)
 
 <details>
 <summary><strong>备选：下载后从本地文件安装</strong></summary>
 
-在 [v1.3.0 Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.0) 下载 `dsh-orivii-1.3.0.tgz`，然后从保存文件的目录安装。
+在 [v1.3.1 Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.1) 下载 `dsh-orivii-1.3.1.tgz`，然后从保存文件的目录安装。
 
 ```powershell
-dsh.cmd plugin --profile web add .\dsh-orivii-1.3.0.tgz
+dsh.cmd plugin --profile web add .\dsh-orivii-1.3.1.tgz
 ```
 
 Desktop 可在插件管理中添加完整 Release 地址或选择下载的安装包。
 
-本次 Release 附件为 `dsh-orivii-1.3.0.tgz`，来自 **ZekaiShi/Orivii**。Orivii 的 npm 包名是 **`dsh-orivii`**。
+本次 Release 附件为 `dsh-orivii-1.3.1.tgz`，来自 **ZekaiShi/Orivii**。Orivii 的 npm 包名是 **`dsh-orivii`**。
 
 </details>
 

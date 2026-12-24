@@ -1,11 +1,18 @@
+import {randomUUID} from 'node:crypto'
 import {DotError} from './vault.js'
+
+// The selected registry can unload between discovery and a follow-up lookup.
+export function hasDshTool({tools,toolScope},name){
+  try{return Boolean(tools?.get?.(name,toolScope))}
+  catch{return false}
+}
 
 // Read only the model-facing projection. Registry definitions contain executable
 // callbacks and private presentation data; those do not belong in discovery.
 export function registeredTools(services) {
-  if(typeof services.tools?.schemas!=='function')return {ready:false,tools:[]}
   try {
-    const rows=services.tools.schemas(services.toolScope)
+    const {tools,toolScope}=services
+    const rows=typeof tools?.getAll==='function'?tools.getAll(toolScope):tools?.schemas?.(toolScope)
     if(!Array.isArray(rows))return {ready:false,tools:[]}
     const unique=new Map()
     for(const row of rows)if(typeof row?.name==='string'&&row.name.length<=200)unique.set(row.name,{
@@ -14,6 +21,23 @@ export function registeredTools(services) {
     })
     return {ready:true,tools:[...unique.values()].sort((a,b)=>a.name.localeCompare(b.name))}
   }catch{return {ready:false,tools:[]}}
+}
+
+// DSH 0.2.2 introduced batch dispatch before 0.3 replaced schemas with getAll.
+// Select the protocol before dispatch. A rejected call must never be replayed.
+export async function executeDshTool({tools,toolScope},name,args,signal){
+  signal.throwIfAborted()
+  const callId=randomUUID(),context=toolScope?{agent:toolScope,signal}:{signal}
+  if(typeof tools.getAll!=='function'&&typeof tools.setExecutor!=='function'){
+    return tools.execute({callId,name,arguments:args,...context})
+  }
+  const call={type:'tool-call',id:callId,name,arguments:JSON.stringify(args)}
+  const batch=await tools.execute({calls:[call],...context})
+  const results=batch?.results
+  if(!Array.isArray(results)||results.length!==1||results[0]?.callId!==callId||!results[0].result){
+    throw new DotError('DSH 工具返回的结果与本次调用不匹配。','tool_result')
+  }
+  return results[0].result
 }
 
 export const capabilityTools=[{

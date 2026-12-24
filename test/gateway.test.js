@@ -190,7 +190,7 @@ test('rendered workspace form uses its injected plugin context for setup, chat, 
     // scope, which is where alpha.2 failed on the first effect and button click.
     let missingDependency
     await client.plugin({inject:['remote'],apply(ctx){try{void ctx.remote.dotCompanion}catch(e){missingDependency=e}}})
-    assert.match(missingDependency?.message||'',/remote\.dotCompanion.*without inject/)
+    assert.match(missingDependency?.message||'',/remote[.:]dotCompanion.*without inject/)
     let Panel=registrations.find(r=>r.options.name==='main').component
     const visible=node=>{for(let parent=node;parent;parent=parent.parent)if(parent.props.inert!==undefined)return false;return true}
     const find=(type,predicate)=>renderer.root.findAllByType(type).find(node=>visible(node)&&predicate(node))

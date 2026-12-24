@@ -19,10 +19,10 @@
 
 `npm view` 只是查询仓库，不会发布或安装。E404 表示该注册表没有返回你请求的包或版本，也可能是私有包权限问题。
 
-Orivii 的 npm 包名为 **`dsh-orivii`**。Windows 可以用以下只读命令查看官方注册表是否已收录 1.3.0：
+Orivii 的 npm 包名为 **`dsh-orivii`**。Windows 可以用以下只读命令查看官方注册表是否已收录 1.3.1：
 
 ```powershell
-npm.cmd view dsh-orivii@1.3.0 name version dist.tarball --registry=https://registry.npmjs.org/ --prefer-online
+npm.cmd view dsh-orivii@1.3.1 name version dist.tarball --registry=https://registry.npmjs.org/ --prefer-online
 ```
 
 若此命令返回正确版本，而默认命令失败，检查你正在使用的 npm 镜像：
@@ -108,7 +108,7 @@ DSH 版本：
 | HTML 字体很暗或有重复外框 | 先检查已加载版本，1.1.0 统一气泡底色并修正正文对比 |
 | 长图文没有接续 | 提供虚构内容的最短复现；单个不可拆分图形与多段正文分别检查 |
 | PDF 读不出正文 | 确认页码有效，文件可正常打开。有密码时，请在本地解锁并上传有权分享的副本。扫描页可按页重试 |
-| 在视频窗口提问拿不到画面 | 1.3.0 视频窗口仅同步进度。将链接、分 P 和时间段发到聊天，再检查 B 站工具与模型图片输入能力 |
+| 在视频窗口提问拿不到画面 | 1.3.1 视频窗口仅同步进度。将链接、分 P 和时间段发到聊天，再检查 B 站工具与模型图片输入能力 |
 | 截图很慢 | 先复用本地图片或快速预览，需要细节时再抽取原视频 |
 
 更多步骤见 [图文气泡](visuals.md) 与 [B 站指南](bilibili.md)。

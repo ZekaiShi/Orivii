@@ -21,6 +21,12 @@
   <a href="https://github.com/ZekaiShi/Orivii/blob/main/README.en.md">English</a>
 </p>
 
+## 1.3.1 · 适配 DSH 0.4
+
+Orivii 可以在 DSH 0.4.0-alpha.1 中安装并加载，B 站读取接入宿主新版工具接口。
+
+[兼容性与升级说明](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.3.1.md)
+
 ## 1.3.0 · 读到第几页，看到第几秒
 
 把一份申报通知拖进聊天，问「报名截止是哪天？帮我标出原文页码。」再发一个 B 站链接，问「第 2 P 的 00:13 到 00:24，讲解者指着哪一行字？」
@@ -33,21 +39,21 @@
 
 ## 快速开始
 
-**1.3.0 安装包**见 [GitHub Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.0)。
+**1.3.1 安装包**见 [GitHub Release](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.1)。
 
 **已在使用 DSH？** 安装插件、选一个资料目录，就可以开始。模型沿用你在 DSH 中配置的服务。
 
 1. **安装。** Web 用户在运行 DSH 的电脑上执行：
 
    ```powershell
-   dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
+   dsh.cmd plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz
    ```
 
-   Linux / macOS 将 `dsh.cmd` 改为 `dsh`。Desktop 用户在应用内插件管理中添加同一个 [1.3.0 安装包地址](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz)，按提示加载新版。
+   Linux / macOS 将 `dsh.cmd` 改为 `dsh`。Desktop 用户在应用内插件管理中添加同一个 [1.3.1 安装包地址](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz)，按提示加载新版。
 2. **打开。** 点击左侧 **Orivii**，选择工作空间，设置名字与解锁密码。
 3. **认识一下。** 发一句「叫我小林就好，平时说话简短一点」，开始你们的第一段对话。
 
-需要 Node.js **≥24.2.0**、可用的 DSH 模型，以及兼容的 DSH **0.2.x 或 0.3.x** 版本（插件声明范围为 `^0.2.1-rc.2 || ^0.3.0-rc.2`）。npm 包名为 **`dsh-orivii`**。
+需要 Node.js **≥24.2.0** 和可用的 DSH 模型。1.3.1 支持 DSH `^0.2.1-rc.2 || ^0.3.0-rc.2 || ^0.4.0-alpha.1`。npm 包名为 **`dsh-orivii`**。
 
 [Windows PowerShell / Linux 安装步骤、Market 与离线安装 →](https://github.com/ZekaiShi/Orivii/blob/main/docs/getting-started.md)
 

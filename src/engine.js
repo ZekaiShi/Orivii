@@ -9,7 +9,7 @@ import {responseText,projectResponseHistory} from './response-policy.js'
 import {ChatFiles,CHAT_FILE_TOOLS,generatedFile} from './chat-files.js'
 import {deliveryPolicy} from './delivery-policy.js'
 import {readBili,biliAvailable,availableBiliTools,executeBiliTool,checkBiliConnection,biliConnectionTools,biliCaptureTool,biliFrameRequest,biliSegmentTool,readBiliSegment} from './bili.js'
-import {capabilityTools,discoverTools,capabilityContext} from './capabilities.js'
+import {capabilityTools,discoverTools,capabilityContext,hasDshTool} from './capabilities.js'
 import {modelFailure} from './model-diagnostics.js'
 import {VISUAL_TOOLS,validateVisualSpec,visualSummary,visualPrompt,filePreviewKind} from './visual.js'
 import {importBiliImages,cachedBiliImages,stopSegmentTranscription} from './bili-images.js'
@@ -164,7 +164,7 @@ export class DotEngine {
     const fetchSegment=async(target,clipSignal,{companion=false,needFrames=includeVisual,needAudio=!companion}={})=>{
       const canUseBrowser=needFrames&&networkAllowed&&this.services.browser?.runUserscript
       const browserClip=canUseBrowser?()=>readBrowserBiliSegment(this.services,target,clipSignal):undefined
-      const hasWatch=this.services.tools?.get?.('bili_watch',this.services.toolScope)
+      const hasWatch=hasDshTool(this.services,'bili_watch')
       const segment=hasWatch?await readBiliSegment(this.services,target,clipSignal,{
           subtitles:needAudio,cachedOnly:companion||!networkAllowed,includeFrames:needFrames,
           cacheImages:(request,activeSignal)=>cachedBiliImages(this.files,request,activeSignal),

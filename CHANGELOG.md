@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.3.1
+
+- 支持在 DSH 0.4.0-alpha.1 中安装和加载 Orivii。
+- 适配 DSH 0.3 与 0.4 的工具发现和批量执行，恢复 B 站读取工具调用。
+
+[升级说明](docs/updates/1.3.1.md)
+
 ## 1.3.0
 
 [本次亮点与升级步骤](docs/updates/1.3.0.md) · [更新目录](docs/updates/README.md)

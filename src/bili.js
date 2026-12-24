@@ -1,10 +1,8 @@
-import {randomUUID} from 'node:crypto'
 import {DotError} from './vault.js'
-import {registeredTools} from './capabilities.js'
+import {executeDshTool,hasDshTool as has,registeredTools} from './capabilities.js'
 import {readBiliSubtitleData} from './bili-images.js'
 const READ_NAMES=new Set(['bili_search','bili_subtitle','bili_video_info','bili_recommend','bili_comments','bili_danmaku','bili_whoami'])
 const WATCH_COMMANDS=new Set(['search','hot','peek','view','sub','comments','danmaku','asr','frames','sheet','substrip','ocr','text'])
-const has=(services,name)=>Boolean(services.tools?.get?.(name,services.toolScope))
 export const biliAvailable=services=>has(services,'bili_watch')||registeredTools(services).tools.some(t=>READ_NAMES.has(t.name))||has(services,'bili_subtitle')
 export function availableBiliTools(services,{companionActive=false}={}){
   if(companionActive)return []
@@ -47,8 +45,8 @@ function limitCues(cues){
 }
 
 async function segmentSubtitles(services,{bv,p,from,to},signal){
-  const result=await services.tools.execute({callId:randomUUID(),name:'bili_watch',arguments:{command:'sub',bv,p,format:'json',full:true},
-    ...(services.toolScope?{agent:services.toolScope}:{}),signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])})
+  const result=await executeDshTool(services,'bili_watch',{command:'sub',bv,p,format:'json',full:true},
+    AbortSignal.any([signal,AbortSignal.timeout(20000)]))
   if(result?.isError||result?.value?.ok===false)return []
   const data=await readBiliSubtitleData(resultText(result),bv)
   if(data?.video?.bv!==bv||Number(data.video.p??1)!==p||data.timeline?.source!=='official-subtitle'||data.timeline.exact!==true||!Array.isArray(data.cues))return []
@@ -70,8 +68,8 @@ async function segmentVisual(services,request,signal,{captureImages,cacheImages,
     // round an explicitly requested fractional point to a different moment.
     const points=[...new Set(times.map(Math.round).filter(time=>time>=from&&time<=to))]
     if(points.length){
-      const result=await services.tools.execute({callId:randomUUID(),name:'bili_watch',arguments:{command:'frames',bv,p,at:points.join(','),full:true},
-        ...(services.toolScope?{agent:services.toolScope}:{}),signal:AbortSignal.any([signal,AbortSignal.timeout(90000)])}).catch(()=>null)
+      const result=await executeDshTool(services,'bili_watch',{command:'frames',bv,p,at:points.join(','),full:true},
+        AbortSignal.any([signal,AbortSignal.timeout(90000)])).catch(()=>null)
       signal.throwIfAborted()
       if(result&&!result.isError&&result.value?.ok!==false)visual=await captureImages(result,request,{segment:{...request,times:points}})
     }
@@ -147,7 +145,7 @@ export async function checkBiliConnection(services,{signal,verify=true}={}){
   // verify watch; the owner UI reads watch's own same-origin status endpoint.
   if(info.watch)return {...info,state:'unknown',credentialPresent:null}
   if(!verify)return {...info,state:'unknown',credentialPresent:null}
-  const execute=async name=>loginRecord(await services.tools.execute({callId:randomUUID(),name,arguments:{},...(services.toolScope?{agent:services.toolScope}:{}),signal:AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(20000)])}))
+  const execute=async name=>loginRecord(await executeDshTool(services,name,{},AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(20000)])))
   let present=null
   try{
     if(has(services,'bili_status')){
@@ -174,7 +172,8 @@ export async function readBili(services,args,signal,{companionActive=false}={}){
   if(name==='bili_subtitle'&&p!==1)throw new DotError('当前字幕接口没有分 P 参数，请使用支持分 P 的读取插件。')
   // Watch replaces long JSON with a cache-path notice. Markdown gives the
   // actual bounded transcript inline, which this text-only adapter can use.
-  const result=await services.tools.execute({callId:randomUUID(),name,arguments:name==='bili_watch'?{command:'text',bv,p,format:'md',head:6000}:{bvid:bv},...(services.toolScope?{agent:services.toolScope}:{}),signal:AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(name==='bili_watch'?900000:90000)])})
+  const result=await executeDshTool(services,name,name==='bili_watch'?{command:'text',bv,p,format:'md',head:6000}:{bvid:bv},
+    AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(name==='bili_watch'?900000:90000)]))
   if(result?.isError||result?.value?.ok===false)throw new DotError('B 站内容暂时读取失败，请检查原插件的字幕、转写依赖和登录状态。','bili_read')
   const text=result?.value?.text??result?.text??result?.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n')??''
   if(!text)throw new DotError('B 站插件没有返回可读内容。')
@@ -198,7 +197,8 @@ export async function executeBiliTool(services,name,args,signal,{companionActive
   if(name==='bili_watch'&&(!WATCH_COMMANDS.has(args?.command)||args.out!==undefined))throw new DotError('只允许使用 B站内容读取操作。')
   if(name==='bili_watch')args=args.command==='text'?{...args,format:'md',head:6000,full:false}:{...args,full:true}
   const slow=name==='bili_watch'&&['asr','text','ocr','frames','sheet','substrip','peek'].includes(args.command)
-  const started=Date.now(),result=await services.tools.execute({callId:randomUUID(),name,arguments:args,...(services.toolScope?{agent:services.toolScope}:{}),signal:AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(slow?900000:90000)])}),pluginMs=Date.now()-started
+  const started=Date.now(),result=await executeDshTool(services,name,args,
+    AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(slow?900000:90000)])),pluginMs=Date.now()-started
   if(result?.isError||result?.value?.ok===false)throw new DotError('B站接口读取失败，请检查原插件的登录、依赖和网络状态。','bili_read')
   let content=result?.value?.text||(result?.content||[]).filter(b=>b?.type==='text').map(b=>b.text).join('\n')||JSON.stringify(result?.value??{}),captured,imageImportMs=0
   if(captureImages&&name==='bili_watch'&&['frames','peek'].includes(args.command)){

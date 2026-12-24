@@ -12,6 +12,7 @@ import {PlaybackFrames} from './playback-frames.js'
 import {PlaybackAudio} from './playback-audio.js'
 import {PlaybackContext,asksForSpeech,asksForDetail} from './playback-context.js'
 import {readBiliSubtitleData} from './bili-images.js'
+import {executeDshTool} from './capabilities.js'
 import {biliVideoTarget,videoRange} from './video-segment.js'
 export {mediaUrl,publicAddress,validatePublicPage} from './public-url.js'
 
@@ -320,7 +321,8 @@ export class CompanionMedia {
     if(!bv||!this.services.tools?.execute)return
     if(!Number.isSafeInteger(p)||p<1||p>10000)return
     const track=a.playbackContext
-    const result=await this.services.tools.execute({callId:randomUUID(),name:'bili_watch',arguments:{command:'sub',bv,p,format:'json',full:true},...(this.services.toolScope?{agent:this.services.toolScope}:{}),signal:AbortSignal.any([a.controller.signal,AbortSignal.timeout(30000)])})
+    const result=await executeDshTool(this.services,'bili_watch',{command:'sub',bv,p,format:'json',full:true},
+      AbortSignal.any([a.controller.signal,AbortSignal.timeout(30000)]))
     if(result?.isError||result?.value?.ok===false||a.controller.signal.aborted||a.playbackContext!==track)return
     const data=await readBiliSubtitleData(subtitleText(result),bv)
     if(this.active===a&&a.url===sourceUrl&&a.last?.source===source&&a.playbackContext===track&&!a.controller.signal.aborted)a.cues=subtitleTimeline(data,{bv,p})

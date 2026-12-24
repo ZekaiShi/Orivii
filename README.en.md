@@ -6,6 +6,12 @@
 
 <p align="center"><a href="README.md">中文</a> · <a href="docs/README.md">User guide (Chinese)</a> · <a href="https://www.npmjs.com/package/dsh-orivii">npm</a> · <a href="https://github.com/ZekaiShi/Orivii/releases">Releases</a> · <a href="UPDATES.md">What's next</a></p>
 
+## 1.3.1 · DSH 0.4 compatibility
+
+Orivii now loads in DSH 0.4.0-alpha.1 and uses the updated host tool interface for Bilibili reads.
+
+[Compatibility and upgrade notes](https://github.com/ZekaiShi/Orivii/blob/main/docs/updates/1.3.1.md)
+
 ## 1.3.0 · Ask about a page or a moment in a video
 
 Drop a PDF into chat and ask, “When is the application due? Show me the page that gives the deadline.” Or send a Bilibili link and ask what the presenter pointed to between 00:13 and 00:24 in part 2.
@@ -18,17 +24,17 @@ Drop a PDF into chat and ask, “When is the application due? Show me the page t
 
 ## Get started
 
-Get the matching [1.3.0 package](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.0) from GitHub Releases.
+Get the matching [1.3.1 package](https://github.com/ZekaiShi/Orivii/releases/tag/v1.3.1) from GitHub Releases.
 
 With a working DSH installation and a configured model, install the prebuilt plugin:
 
 ```sh
-dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz
+dsh plugin --profile web add https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz
 ```
 
-On Windows PowerShell, use `dsh.cmd` in place of `dsh`. Desktop users can add the same [package URL](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.0/dsh-orivii-1.3.0.tgz) through the app's plugin manager. Follow the host's reload instructions, open **Orivii** in the sidebar, choose a workspace, and set a name and password.
+On Windows PowerShell, use `dsh.cmd` in place of `dsh`. Desktop users can add the same [package URL](https://github.com/ZekaiShi/Orivii/releases/download/v1.3.1/dsh-orivii-1.3.1.tgz) through the app's plugin manager. Follow the host's reload instructions, open **Orivii** in the sidebar, choose a workspace, and set a name and password.
 
-Requires Node.js **≥24.2.0** and DSH `^0.2.1-rc.2 || ^0.3.0-rc.2`. The npm package is **`dsh-orivii`**. [Full installation guide](docs/getting-started.md)
+Requires Node.js **≥24.2.0** and DSH `^0.2.1-rc.2 || ^0.3.0-rc.2 || ^0.4.0-alpha.1`. The npm package is **`dsh-orivii`**. [Full installation guide](docs/getting-started.md)
 
 ## Meet Orivii
 
